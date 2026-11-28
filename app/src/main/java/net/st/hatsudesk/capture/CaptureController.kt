@@ -417,7 +417,9 @@ object CaptureController {
      * 5. 同じ配置なら、矩形の平均輝度が 3 以上＝非黒なら保存。3 未満＝黒い印が
      *    残っているので捨て、次のフレームでやり直す（[VerifiedFrameGate]）
      * 6. [CaptureDeadline.TIMEOUT_MS] を超えたら保存せず [CapturePlan.STALLED_MESSAGE]
-     * 7. 写し取った後・書き込みの後に、世代と実行状態を**もう一度**確かめる（下記）
+     * 7. 写し取った後、戻す直前に配置世代を**もう一度**確かめる（takeShot の確認は
+     *    Default 上で一度きりなので、コピーの途中や main へ戻る前の回転を取りこぼす。
+     *    変わっていれば Bitmap を捨てて中止する）。書き込みの後は実行状態を確かめる（下記）
      *
      * 下の画面そのものが真っ黒なら、ボタンを隠した後も黒いままになる。この場合も保存せず、
      * 時間切れの文言でボタンを動かすよう人に知らせる。下の絵の変化との差は判定に使わない。
@@ -536,6 +538,22 @@ object CaptureController {
                     }
                 }
                 // 画素を写し取ったらすぐ戻す。PNG の圧縮と書き込みの間、画面に穴を空けない。
+                // 写し取る前ではなく、戻す直前に配置世代をもう一度確かめる。takeShot の
+                // 世代確認は Default 上で一度きりなので、copyToBitmap() の途中や main へ
+                // 戻る前の回転を取りこぼし、返却済みの Shot.Taken をそのまま保存し得る。
+                // 変わっていれば Bitmap を捨てて中止する（保存しない・成功表示もしない）。
+                if (!gate.stillCurrent(hiddenButton?.layoutGeneration ?: 0L, imageWidth, imageHeight)) {
+                    snapshot?.recycle()
+                    pendingRestore?.let { restoreOverlay(it) }
+                    pendingRestore = null
+                    if (session.isRunning) {
+                        val text = "画面が回転したため保存しませんでした"
+                        setMessage(text)
+                        if (notifyWithToast) toast(text)
+                    }
+                    Log.w(LOG_TAG, "capture: コピー中に回転したため保存しません")
+                    return@launch
+                }
                 pendingRestore?.let { restoreOverlay(it) }
                 pendingRestore = null
                 val grabbedAt = SystemClock.elapsedRealtime()

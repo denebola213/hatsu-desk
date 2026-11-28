@@ -141,4 +141,15 @@ internal class VerifiedFrameGate(
     fun discard(timestampNanos: Long) {
         resumeFromNanos = maxOf(resumeFromNanos ?: Long.MIN_VALUE, timestampNanos + 1)
     }
+
+    /**
+     * 写し取った後・main に戻った直後の最終確認。`takeShot` の世代確認は Default 上で
+     * 一度きりなので、`copyToBitmap()` の途中や main へ戻る前の回転を取りこぼす。
+     * 保存より先にこれを確かめ、変わっていれば Bitmap を捨てて中止する。
+     * ボタンが無い（geometry が null）ときは確かめる相手が無いので true。
+     */
+    fun stillCurrent(layoutGeneration: Long, imageWidth: Int, imageHeight: Int): Boolean {
+        val geometry = geometry ?: return true
+        return geometry.stillDescribes(layoutGeneration, imageWidth, imageHeight)
+    }
 }
