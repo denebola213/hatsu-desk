@@ -6,14 +6,17 @@
 
 | 項目 | 値 |
 | --- | --- |
-| main | `86ee096`（PR #28 まで squash 済み） |
-| テスト | **189件**（`:core` 46 / `:app` 143）failures 0 errors 0 skipped 0 |
-| 実機 | API 37 / 1080×2410 の1台。無線と USB の2経路で見える（同時接続は不可） |
+| main | PR #35（M2-1 行帯の自動検出）のマージ後 |
+| テスト | **204件**（`:core` 56 / `:app` 148）failures 0 errors 0 skipped 0 |
+| 実機 | API 37 / 1080×2410 の1台。無線と USB の2経路で見える（同時接続は不可。**現在は未接続**） |
 | 実機で確認済み | 画面Aの6行読み取り（26,547 / 26,342 / 26,216 / 26,201 / 26,197 / 25,950）、保存6件、同じ画像の再保存は重複6件、ロック中でも instrumentation が通る |
-| APK | 22,357,467 bytes（Tesseract arm64 で +8.75MiB）、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
-| open の Issue | なし（M2 用に1本立てる。下書きは `docs/handoff/m2-issue.md`） |
+| 層3e（エミュレータ） | API 37 と 26 で `OK (6 tests)`、実画像で6行一致。**行帯の自動検出**も実画像の上を70px切った画像（1080×2340）で動く |
+| APK | 22,353,739 bytes（Tesseract arm64 で +8.75MiB）、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
+| open の Issue | #30（M2 本体） |
 
 M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り込み）は終わっている。**M2 の中身は「画面Bの読み取り」と「M1 から持ち越した2点」**（グレード、行帯の自動検出）。
+
+**行帯の自動検出は M2-1 として完了**（ADR 0017）。評価点の列を1回 OCR して単語の箱を取り、`regions.json` の基準画面から幅比で拡大したピッチの格子に当てる。当たらなければ JSON の値に戻る。残るのは**実ゲーム画面での検出**（縦横比の違う実画面をまだ撮っていない）。
 
 ## 2. 決めたことで、蒸し返さなくてよいもの
 
@@ -32,6 +35,7 @@ M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り�
 | 0011 | `:core` は Android の API 面に収める（`Files.readString` などを使わない） | `:core` |
 | 0012 | 焼き付きは `FLAG_SECURE` の黒矩形で検出する（隠す用途には使えない） | 取得ボタン |
 | 0013 | OCR は Tesseract4Android＋`jpn` fast、`arm64-v8a` のみ。**プレイヤー名はデータとして持たない**。重複は `(ranking_id, rank, eval_point)` で、`eval_point` が違えば別レコード | 読み取りと取り込み |
+| **0017** | **行帯は実行時に決める**。評価点の列を1回 OCR（PSM 6）して単語ボックスを取り、`regions.json` の基準画面から幅比で拡大したピッチの格子に当てる。当たらなければ JSON の値（`autoDetect: false` で固定可） | 画面Aの読み取り |
 
 ## 3. 破ってはいけない制約
 
@@ -73,8 +77,8 @@ ssh <ビルドホスト> \
 | 層 | 走る場所 | 何を確かめる | コマンド |
 | --- | --- | --- | --- |
 | 1 | ビルドホストの JVM | 解析・重複キー・取り込み・画素計算・状態遷移 | `bash scripts/abuild.sh :core:test :app:testDebugUnitTest` |
-| 2 | ビルドホストの Tesseract CLI | 行帯と文字候補の当たり | 画像を切って `tesseract x.png - -l jpn --psm 7 -c tessedit_char_whitelist=…` |
-| 3 | 端末（Activity なし） | native Tesseract・学習データの SHA-256・実 PNG の読み取り・取り込み | `DEVICE=<端末のIP>:<接続ポート> bash scripts/verify-device.sh /tmp/x.png` |
+| 2 | ビルドホストの Tesseract CLI | 行帯の検出・切り出しと文字候補の当たり | `ABUILD_FIXTURES=<dir> bash scripts/verify-image-ocr.sh`（既定で `--detect --synthetic`、1080×2340 の合成も回る） |
+| 3 | エミュレータ（層3e・既定）／実機（層3r） | native Tesseract・学習データの SHA-256・実 PNG の読み取り・自動検出・取り込み | `bash scripts/verify-emulator.sh`（KVM が要る）／`DEVICE=<addr> bash scripts/verify-device.sh [画像]` |
 | 4 | 端末で人間 | 投影の同意、新しい画面の撮影、見た目 | — |
 
 層3は `am instrument` を直接叩くので**ロック画面が出ていても走る**（実測: `isKeyguardShowing=true` で 4件 0.41秒）。結果は `files/headless-report.txt` に原文と解析結果を書く。
@@ -91,22 +95,25 @@ ssh <ビルドホスト> \
 
 ## 6. 未検証・残っている穴
 
-- **API 26〜36 での動作**（検証端末は API 37 のみ）
+- **API 26〜36 での動作**（層3e は API 26 と 37 だけ。実機は 37）
 - **暗いゲーム画面での読み取り**（通したのは明るいランキング画面だけ。輝度閾値 3.0 が「撮れませんでした」を頻発させないか）
+- **実ゲーム画面での行帯の自動検出**（実画像で確かめたのは、実キャプチャを切り出して縦横比を変えたもの。縦横比の違う実端末の画面はまだ撮っていない）
 - **2ページ目以降の読み取り UI**（`regions.json` の `firstRank` を書き換えれば読めるが画面から触れない）
-- **評価グレードは読んでいない**（`parseGrade` は常に null）
-- **行帯は 1080×2410 の実測値**（他端末ではずれる）
+- **評価グレードは読んでない**（`parseGrade` は常に null）
+- 行帯の検出は `regions.json` の**左右端**を種にする（列の位置そのものは探さない）。幅が同じで列が動く端末は `DETECT_MARGIN`（3%）の範囲でしか吸収できない
 - `uiautomator dump` の二重起動クラッシュ、`connectedDebugAndroidTest` は使っていない（`am instrument` を直接叩く方が速い）
 
 ## 7. ファイルの地図
 
 | 場所 | 中身 |
 | --- | --- |
-| `core/src/main/kotlin/net/st/hatsudesk/core/parse/RankingOcr.kt` | OCR テキスト → `RankingRow`（丸数字・全角・行割れの吸収、6桁は不明として捨てる） |
+| `core/.../parse/RankingOcr.kt` | OCR テキスト → `RankingRow`（丸数字・全角・行割れの吸収、6桁は不明として捨てる） |
+| `core/.../parse/RowBandFinder.kt` | 単語ボックス → 行帯（格子当て・補間・誤検出の判定）。ADR 0017 |
+| `core/src/test/resources/rowband-parity.json` | 上の移植（層2 の Python）と帯が一致することの検査データ |
 | `core/.../aggregate/RunIngest.kt` | 取り込みと重複判定（`(ranking_id, rank, eval_point)`） |
 | `core/.../model/` | `Run` など（`producerId` は削除済み） |
-| `app/.../ocr/TesseractOcr.kt` | Tesseract のアダプタ。`EVAL_POINT_CHARS`（文字候補）と PSM |
-| `app/.../ocr/OcrRegions.kt` | `regions.json` の読み書きと既定値（実測値） |
+| `app/.../ocr/TesseractOcr.kt` | Tesseract のアダプタ。行帯の検出（`detectBands`）と行の読み取り。`EVAL_POINT_CHARS` と PSM |
+| `app/.../ocr/OcrRegions.kt` | `regions.json` の読み書きと既定値（実測値）、`bandHintFor`（幅比でスケール） |
 | `app/.../ocr/RowCropper.kt` | 行帯の切り出し（等倍。拡大はしない） |
 | `app/.../ui/OcrConfirmScreen.kt` | 読み取り結果の確認・編集・保存 |
 | `app/.../capture/` | 投影・取得ボタン・焼き付き検出（M1） |
@@ -122,9 +129,9 @@ ssh <ビルドホスト> \
 
 ## 9. 次の一手（M2 の順序）
 
-1. **行帯の自動検出**から。`pt` を伴う数字の並びを探して6行の帯を決める。検証は層1（縮小画像を JVM に食わせる）と層2（ビルドホストの Tesseract）で回せるので、**端末を触らずに反復できる**
-2. **グレード**。アイコン領域を別に切り出して、テンプレート一致か pHash。ここで M2 のアイコン照合の道具（正規化・pHash）を先に作ってしまう
+1. ~~**行帯の自動検出**~~ → **完了**（ADR 0017）。層1・層2・層3e（API 26/37）で緑。残るのは実ゲーム画面での確認だけ（§6）
+2. **グレード**。**次はここ**。アイコン領域を別に切り出して、テンプレート一致か pHash。ここで M2 のアイコン照合の道具（正規化・pHash）を先に作ってしまう。対象は S4 / SS+ / C++ の3つ（`parseGrade` は編集距離1まで許す実装が既にある）
 3. **画面B**。パラメータ3値 → 編成のタイル切り出し → 照合 → 未取得の検出
-4. 各段で `verify-device.sh` に項目を足し、**層3で回る形を崩さない**
+4. 各段で `verify-emulator.sh` の instrumentation に項目を足し、**層3で回る形を崩さない**（実機は層3r として残す。ADR 0015）
 
 設計を変えるときは、設計書（`docs/design/`）を上書きして育て、決定は ADR に追記する（既存 ADR は書き換えない）。

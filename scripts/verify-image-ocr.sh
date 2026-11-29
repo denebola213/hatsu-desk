@@ -38,6 +38,8 @@ if [ ! -d "$FIXTURES" ]; then
 fi
 
 # 学習データはアプリ同梱のものをそのまま使う（違いを持ち込まない）。
+# 行帯はアプリと同じ自動検出（細い帯を1回 OCR → 単語ボックス → 格子当て）で決め、
+# さらに縦横比の違う画像を実画像から作って、検出が効くことを確かめる（--synthetic）。
 podman run --rm \
   -v "$PROJ:/work:Z" \
   -v "$FIXTURES:/fixtures:ro,z" \
@@ -45,4 +47,5 @@ podman run --rm \
   "$IMAGE" \
   python3 scripts/verify-image-ocr.py \
     --fixtures /fixtures \
-    --tessdata /work/app/src/main/assets/tessdata
+    --tessdata /work/app/src/main/assets/tessdata \
+    --detect --synthetic

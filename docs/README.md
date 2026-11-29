@@ -31,6 +31,7 @@ hatsu-desk の設計と ADR。**このディレクトリが正**で、変更は 
 | [0014](adr/0014-build-host-is-portable.md) | ビルドホストは固定しない（既定 fcos、`ABUILD_HOST` で差し替え） |
 | [0015](adr/0015-default-gate-without-device.md) | 既定の検証は端末を要さない層1・層2で回す |
 | [0016](adr/0016-verify-on-emulator.md) | 層3は実機ではなくエミュレータ（層3e）で回し、既定ゲートに含める |
+| [0017](adr/0017-detect-row-bands-at-runtime.md) | 行帯は実行時に画像から決める（評価点の列を1回 OCR し、単語ボックスをピッチの格子に当てる） |
 
 ## 読み方
 
