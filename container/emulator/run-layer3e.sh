@@ -72,15 +72,22 @@ install_apk "$TEST_APK" test.apk
 # 確かめられないまま通ってしまう（ADR 0016）。
 [[ -f "$WORK/headless.png" ]] || { echo "実画像が無い: $WORK/headless.png（必須）" >&2; exit 2; }
 echo "== 画像を置く"
-adb push "$WORK/headless.png" /data/local/tmp/headless.png > /dev/null
 adb shell run-as "$PKG" mkdir -p files/captures
-adb shell run-as "$PKG" cp /data/local/tmp/headless.png files/captures/headless.png
+# /work の .png はすべて端末へ入れる（画面A の headless.png、画面B の ranking-detail.png）。
+# テスト側は名前で参照し、無ければ assumeTrue でスキップする。
+for img in "$WORK"/*.png; do
+  [[ -f "$img" ]] || continue
+  name=$(basename "$img")
+  adb push "$img" "/data/local/tmp/$name" > /dev/null
+  adb shell run-as "$PKG" cp "/data/local/tmp/$name" "files/captures/$name"
+  echo "  $name"
+done
 
 echo "== 計測（UI なし）"
 adb shell run-as "$PKG" rm -f files/headless-report.txt || true
 OUT=/tmp/verify-instrument.log
 # am instrument は失敗しても終了コード 0 のことがある。標準出力の文字列で判定する。
-adb shell am instrument -w -e class "$PKG.ocr.OcrHeadlessTest" "$RUNNER" 2>&1 | tee "$OUT" | tail -6
+adb shell am instrument -w -e class "$PKG.ocr.OcrHeadlessTest,$PKG.ocr.ScreenBTest" "$RUNNER" 2>&1 | tee "$OUT" | tail -6
 
 REPORT=$(adb shell run-as "$PKG" cat files/headless-report.txt 2>/dev/null || true)
 ROWS=$(printf '%s\n' "$REPORT" | grep -c '^row rank=' || true)

@@ -43,6 +43,9 @@ else
   FIXTURE="$(resolve_fixture || true)"
 fi
 REMOTE_FIXTURE_DIR="${ABUILD_FIXTURE_REMOTE_DIR:-hz-fixtures}"
+# 画面ごとの実画像（画面B など）。1枚ではなく名前で複数扱う。
+SCREEN_DIR="${ABUILD_SCREEN_DIR:-$(dirname "$(dirname "$FIXTURE")")/hatsu-desk/screens}"
+REMOTE_SCREEN_DIR="${ABUILD_SCREEN_REMOTE_DIR:-hz-screens}"
 ABIS="${ABUILD_ABIS:-arm64-v8a,x86_64}"
 
 # 実画像は git 管理外なので、指紋で同一性を固定する。黙って別の画像で緑にしない。
@@ -99,6 +102,15 @@ else
   run_remote "mkdir -p '$RHOME/$REMOTE_FIXTURE_DIR'"
   rsync -az -e "ssh -F $SSH_CONFIG" "$FIXTURE" "$HOST:$REMOTE_FIXTURE_DIR/headless.png"
   REMOTE_FIXTURE="$RHOME/$REMOTE_FIXTURE_DIR/headless.png"
+  # 画面B など他の実画面。<dir>/ 直下の *.png を名前そのままで送る。
+  # 画面A の headless.png と衝突しないよう、こちらは別のディレクトリに置く。
+  if [[ -d "$SCREEN_DIR" ]]; then
+    run_remote "mkdir -p '$RHOME/$REMOTE_SCREEN_DIR'"
+    rsync -az --exclude '.*' -e "ssh -F $SSH_CONFIG" "$SCREEN_DIR/"*.png \
+      "$HOST:$REMOTE_SCREEN_DIR/" 2>/dev/null || true
+    SCREEN_COUNT=$(run_remote "ls -1 '$RHOME/$REMOTE_SCREEN_DIR'/*.png 2>/dev/null | wc -l")
+    [[ "$SCREEN_COUNT" -gt 0 ]] && echo "== 画面の実画像: $SCREEN_COUNT 枚（$REMOTE_SCREEN_DIR）"
+  fi
 fi
 
 # 検証用に x86_64 を足してビルドする。製品の ABI は arm64-v8a のまま（ADR 0013 / 0016）。
@@ -112,6 +124,7 @@ CMD=(podman run --rm --device /dev/kvm -e "API=$API"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/debug/app-debug.apk:/work/app-debug.apk:Z"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk:/work/app-debug-androidTest.apk:Z"
      -v "$REMOTE_FIXTURE:/work/headless.png:ro,Z"
+     -v "$RHOME/$REMOTE_SCREEN_DIR:/work/screens:ro,Z"
      "$IMAGE")
 
 if [[ "$HOST" == "local" ]]; then
