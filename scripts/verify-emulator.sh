@@ -45,6 +45,28 @@ fi
 REMOTE_FIXTURE_DIR="${ABUILD_FIXTURE_REMOTE_DIR:-hz-fixtures}"
 ABIS="${ABUILD_ABIS:-arm64-v8a,x86_64}"
 
+# 実画像は git 管理外なので、指紋で同一性を固定する。黙って別の画像で緑にしない。
+FIXTURE_SUM_FILE="$PROJ/scripts/fixture-headless.sha256"
+check_fixture_sum() {
+  [[ -f "$FIXTURE" ]] || return 0   # 不在は後段で「必須」として止める
+  local want got
+  want=$(awk '$2 == "headless.png" {print $1; exit}' "$FIXTURE_SUM_FILE" 2>/dev/null)
+  if [[ -z "$want" ]]; then
+    echo "指紋が未記録: $FIXTURE_SUM_FILE" >&2
+    echo "  sha256sum \"$FIXTURE\" の1列目を headless.png の行に書く" >&2
+    exit 2
+  fi
+  got=$(sha256sum "$FIXTURE" | awk '{print $1}')
+  if [[ "$want" != "$got" ]]; then
+    echo "実画像が記録と違う: $FIXTURE" >&2
+    echo "  記録: $want" >&2
+    echo "  実測: $got" >&2
+    echo "  画像を意図して替えたなら $FIXTURE_SUM_FILE を更新する" >&2
+    exit 2
+  fi
+}
+check_fixture_sum
+
 SSH=(ssh -F "$SSH_CONFIG" -o BatchMode=yes)
 
 run_remote() { "${SSH[@]}" "$HOST" "$1"; }
