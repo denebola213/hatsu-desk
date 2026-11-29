@@ -79,6 +79,7 @@ fun OcrConfirmScreen(
     var readFailure by remember { mutableStateOf<String?>(null) }
     var rows by remember { mutableStateOf<List<OcrConfirmRow>>(emptyList()) }
     var hasRead by remember { mutableStateOf(false) }
+    var readInfo by remember { mutableStateOf<TesseractOcr.OcrRead?>(null) }
 
     var rankingId by rememberSaveable { mutableStateOf("") }
     var editInvalid by remember { mutableStateOf(false) }
@@ -107,10 +108,11 @@ fun OcrConfirmScreen(
             try {
                 val assets = context.assets
                 val image = File(File(filesDir, "captures"), name)
-                val texts = withContext(Dispatchers.Default) {
-                    TesseractOcr.readRows(assets, filesDir, image, current)
+                val result = withContext(Dispatchers.Default) {
+                    TesseractOcr.read(assets, filesDir, image, current)
                 }
-                rows = toConfirmRows(current.firstRank, texts)
+                readInfo = result
+                rows = toConfirmRows(result.template.firstRank, result.texts)
                 hasRead = true
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -183,14 +185,7 @@ fun OcrConfirmScreen(
 
             template?.let { loaded ->
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    if (loaded.fromDefaults) {
-                        "読み取り位置は既定値です（files/regions.json を直すと変わります）"
-                    } else {
-                        "読み取り位置は files/regions.json（先頭${loaded.template.firstRank}位・${loaded.template.rows.size}行）"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text(describeTemplate(loaded), style = MaterialTheme.typography.bodySmall)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -210,6 +205,9 @@ fun OcrConfirmScreen(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 SectionTitle("確認")
+                readInfo?.let { info ->
+                    Text(describeRead(info), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(
                     "評価点が読めなかった行は「不明」。埋めれば保存できます。空欄のままは不明として数えます。",
                     style = MaterialTheme.typography.bodySmall,
@@ -319,3 +317,27 @@ private fun newOcrSessionId(): String {
     val suffix = UUID.randomUUID().toString().replace("-", "").take(6)
     return "ocr-$stamp-$suffix"
 }
+
+/** 読み取り前の案内。行帯をどう決めるか（自動・手動）を隠さない。 */
+private fun describeTemplate(loaded: LoadedTemplate): String {
+    val template = loaded.template
+    val manual = "先頭${template.firstRank}位・${template.rows.size}行"
+    return when {
+        template.autoDetect && loaded.fromDefaults ->
+            "読み取り位置は画像から自動で決めます（外れたら既定値の${manual}を使います）"
+        template.autoDetect ->
+            "読み取り位置は画像から自動で決めます（外れたら files/regions.json の${manual}）"
+        loaded.fromDefaults ->
+            "読み取り位置は既定値で固定（自動検出は切。files/regions.json を直すと変わります）"
+        else ->
+            "読み取り位置は files/regions.json で固定（$manual）"
+    }
+}
+
+/** 読み取り後に出す。行帯が自動で決まったのか、JSON の値だったのか。 */
+private fun describeRead(result: TesseractOcr.OcrRead): String =
+    if (result.autoDetected) {
+        "行帯は画像から決めました（${result.template.rows.size}行）"
+    } else {
+        "行帯は files/regions.json（先頭${result.template.firstRank}位・${result.template.rows.size}行）"
+    }

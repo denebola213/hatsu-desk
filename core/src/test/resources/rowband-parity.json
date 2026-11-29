@@ -1,0 +1,22 @@
+{
+  "note": "RowBandFinder の Kotlin と、層2（scripts/verify-image-ocr.py）の移植が同じ帯を出すことの検査用。1080×2410 の実測（グリフ上端 1161・高さ 45・ピッチ 216・左 560・右 802）に、2語に割れた行と読めなかった行を1つずつ混ぜてある。",
+  "imageWidth": 1080,
+  "imageHeight": 2410,
+  "hint": { "rowHeight": 62, "pitch": 216, "rowCount": 6 },
+  "words": [
+    { "text": "26,547", "left": 560, "top": 1161, "right": 760, "bottom": 1206 },
+    { "text": "pt", "left": 770, "top": 1161, "right": 802, "bottom": 1206 },
+    { "text": "26,342pt", "left": 560, "top": 1383, "right": 802, "bottom": 1428 },
+    { "text": "26,201pt", "left": 560, "top": 1815, "right": 802, "bottom": 1860 },
+    { "text": "26,197pt", "left": 560, "top": 2030, "right": 802, "bottom": 2075 },
+    { "text": "25,950pt", "left": 560, "top": 2246, "right": 802, "bottom": 2291 }
+  ],
+  "expected": [
+    { "x": 549, "y": 1153, "width": 264, "height": 59 },
+    { "x": 549, "y": 1375, "width": 264, "height": 59 },
+    { "x": 549, "y": 1587, "width": 264, "height": 59 },
+    { "x": 549, "y": 1807, "width": 264, "height": 59 },
+    { "x": 549, "y": 2022, "width": 264, "height": 59 },
+    { "x": 549, "y": 2238, "width": 264, "height": 59 }
+  ]
+}
