@@ -43,7 +43,7 @@ podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
 ## 実機へ
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r dist/app-debug.apk
 ```
 
 ## 検査
@@ -51,6 +51,22 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```bash
 scripts/check-no-internet.sh --merged   # 通信権限の混入を落とす
 ```
+
+## 検証
+
+**既定のゲートは端末を要さない**（ADR 0015 / 0016）。ビルドも検証も、SSH で届いて rootless podman が動くホストで回す（ADR 0014）。
+
+```bash
+scripts/abuild.sh lint testDebugUnitTest    # 層1: JVM（解析・重複・取り込み・保存）
+ABUILD_FIXTURES=<画像のディレクトリ> \
+  scripts/verify-image-ocr.sh               # 層2: 画素→文字（画像があるとき）
+scripts/verify-emulator.sh                  # 層3e: エミュレータで instrumentation
+API=26 scripts/verify-emulator.sh           #      minSdk の下限でも同じ
+```
+
+実機が要るのは層4（目視・投影の同意）と fixture の作成だけ。同じ instrumentation を実機で回す層3r は、`DEVICE` を明示したときだけ走る。
+
+層3e は x86_64、実機は arm64 で、`.so` が別物である点は近似として扱う（ADR 0016）。
 
 ## 検証端末
 
