@@ -53,10 +53,13 @@ bash "$PROJ/scripts/abuild.sh" :app:assembleDebug :app:assembleDebugAndroidTest 
 CMD=(podman run --rm --device /dev/kvm -e "API=$API"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/debug/app-debug.apk:/work/app-debug.apk:Z"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk:/work/app-debug-androidTest.apk:Z")
-# フィクスチャは**ビルドホスト上のパス**。~ は据え置くと podman がボリューム名として
-# 解釈して落ちる（実測）。リモートのホームに展開し、存在も先に確かめる。
+# フィクスチャは**ビルドホスト上のパス**。~ や相対パスを据え置くと podman が
+# ボリューム名として解釈して落ちる（実測: `fixtures/x.png` で
+# "creating named volume" エラー）。リモートのホーム基準の絶対パスに直し、
+# 存在も先に確かめる。
 if [[ -n "$FIXTURE" ]]; then
   FIXTURE="${FIXTURE/#\~/$RHOME}"
+  [[ "$FIXTURE" == /* ]] || FIXTURE="$RHOME/$FIXTURE"
   if [[ "$HOST" == "local" ]]; then
     [[ -f "$FIXTURE" ]] || { echo "フィクスチャが無い: $FIXTURE" >&2; exit 2; }
   else
