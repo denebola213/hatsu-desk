@@ -542,20 +542,26 @@ object CaptureController {
                 // 世代確認は Default 上で一度きりなので、copyToBitmap() の途中や main へ
                 // 戻る前の回転を取りこぼし、返却済みの Shot.Taken をそのまま保存し得る。
                 // 変わっていれば Bitmap を捨てて中止する（保存しない・成功表示もしない）。
-                if (!gate.stillCurrent(hiddenButton?.layoutGeneration ?: 0L, imageWidth, imageHeight)) {
-                    snapshot?.recycle()
-                    pendingRestore?.let { restoreOverlay(it) }
-                    pendingRestore = null
-                    if (session.isRunning) {
-                        val text = "画面が回転したため保存しませんでした"
-                        setMessage(text)
-                        if (notifyWithToast) toast(text)
-                    }
-                    Log.w(LOG_TAG, "capture: コピー中に回転したため保存しません")
-                    return@launch
-                }
-                pendingRestore?.let { restoreOverlay(it) }
+                // 判定と後片付けは [settleCopiedShot] にまとめ、順序はテストで固定する。
+                val settled = settleCopiedShot(
+                    snapshot = snapshot,
+                    gate = gate,
+                    layoutGeneration = hiddenButton?.layoutGeneration ?: 0L,
+                    imageWidth = imageWidth,
+                    imageHeight = imageHeight,
+                    recycle = { it.recycle() },
+                    restore = { pendingRestore?.let { restoreOverlay(it) } },
+                    reportRotated = {
+                        if (session.isRunning) {
+                            val text = "画面が回転したため保存しませんでした"
+                            setMessage(text)
+                            if (notifyWithToast) toast(text)
+                        }
+                        Log.w(LOG_TAG, "capture: コピー中に回転したため保存しません")
+                    },
+                )
                 pendingRestore = null
+                if (settled == CopySettleOutcome.ROTATED) return@launch
                 val grabbedAt = SystemClock.elapsedRealtime()
 
                 if (moved) {
