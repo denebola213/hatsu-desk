@@ -6,7 +6,8 @@ plugins {
 
 // 検証用の ABI。製品も debug も arm64-v8a だけを積む（ADR 0013）。
 // 層3e（エミュレータ）は x86_64 を要るので、そのときだけ
-// `-Phatsu.abis=arm64-v8a,x86_64` で広げる。製品の ABI 構成は変えない（ADR 0016）。
+// `-Phatsu.abis=arm64-v8a,x86_64` で広げる。この口は **debug にだけ効く**。
+// release は下の buildTypes で arm64-v8a に固定してある（ADR 0016）。
 val hatsuAbis: List<String> = (project.findProperty("hatsu.abis") as String?)
     ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
     ?.takeIf { it.isNotEmpty() }
@@ -36,9 +37,8 @@ android {
         buildConfigField("String", "TARGET_SDK", "\"$targetSdk\"")
         // Tesseract の .so は既定で arm64-v8a だけを同梱する（ADR 0013 の実測で増分が最小）。
         // 実機（arm64）でしか動かさない前提で、APK を膨らませない。
-        // 層3e の検証時だけ hatsu.abis で x86_64 を足す。
         ndk {
-            abiFilters += hatsuAbis
+            abiFilters += "arm64-v8a"
         }
 
         // 実機の計測用。UI を触らないテストだけを置く（ロック解除が要らない検証）。
@@ -53,6 +53,18 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 製品の ABI は arm64-v8a だけ。-Phatsu.abis を渡しても release には効かせない
+            // （層3e の抜け道を debug に閉じる。ADR 0016）。
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
+        }
+        getByName("debug") {
+            // 層3e（エミュレータ）は x86_64 を要る。検証のときだけ広げる。
+            // 既定は arm64-v8a のままなので、通常の debug ビルドは変わらない。
+            ndk {
+                abiFilters += hatsuAbis
+            }
         }
     }
 
