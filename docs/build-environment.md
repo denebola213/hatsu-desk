@@ -5,6 +5,8 @@
 > v2 の変更: **常駐をやめ、`--rm` の都度起動にした**（ADR 0005）。v1 の「コンテナを常駐させて `podman exec` で駆動する」は誤っていた。イメージを AGP 9.5 / platform 37.2 に更新し、置き場をリポジトリへ移した。
 >
 > v3 の変更: **ビルドホストを特定のマシンに固定しない**（ADR 0014）。既定を fcos にし、`scripts/abuild.sh` が同期・実行・回収を担う。層2（画素→文字）もコンテナ内で回すようにした（ADR 0015）。
+>
+> v4 の変更: **層3 の既定の実行先をエミュレータにした**（ADR 0016）。ビルドイメージとは別タグで、KVM のあるホストで回す。実機は層3r と層4 にだけ要る。
 
 Android のビルド環境を Hermes のコンテナに入れず、ビルドホスト上の専用イメージで動かす。Hermes 側からは SSH 越しに `podman run --rm` で駆動する。
 
@@ -25,7 +27,7 @@ runc/crun は `/proc` のマウントと pivot_root を必要とするので、p
 
 Red Hat の podman-in-podman の記事が前提にする `--privileged`（または fuse デバイス＋unconfined な seccomp）を、この環境では満たせない。
 
-## 構成（v3）
+## 構成（v4）
 
 | 項目 | 値 |
 | --- | --- |
@@ -36,6 +38,7 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | SDK | cmdline-tools 23.0.0、platform-tools 37.0.3、platforms android-36 / 37.0 / 37.2、build-tools 36.0.0 / 37.0.0 |
 | Gradle | 9.6.0（イメージ内 `/opt/gradle`、wrapper も同版で生成） |
 | 起動 | `--rm` の都度起動。常駐しない |
+| エミュレータ | `localhost/android-emulator:api37-x86_64`（層3e。ビルドイメージとは別タグ） |
 | マウント | プロジェクト → `/work`、名前付きボリューム `android-build-gradle` → `/gradle`、署名鍵 `~/.android/hatsu-desk` → `/root/.android` |
 
 固定している値:
@@ -51,6 +54,7 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | `scripts/abuild.sh` | ビルド実行（`--rm`）。署名鍵の作成とマウントもここ |
 | `scripts/check-no-internet.sh` | `INTERNET` 権限の混入検査 |
 | `scripts/verify-image-ocr.sh` / `.py` | 層2（画素→文字）。コンテナ内で回す。端末を要さない（ADR 0015） |
+| `scripts/verify-emulator.sh` | 層3e（instrumentation）。エミュレータを起動して回す。端末を要さない（ADR 0016） |
 | `scripts/check-keystore-not-tracked.sh` | 署名鍵が git に入っていないことの検査（直接実行できる） |
 | `scripts/test-abuild-keystore-guard.sh` | 鍵置き場のガードと鍵の権限のテスト（podman 不要） |
 | ビルドホスト `~/.android/hatsu-desk/debug.keystore` | debug 署名鍵。**リポジトリの外**（下記） |
@@ -196,6 +200,28 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 
 - `tesseract` はコンテナ内の 5.3.0。アプリの Tesseract4Android とは**別の engine** なので、これは近似（同じ学習データで近い版）
 - SELinux が有効なホストでは `:z` 無しの bind mount が `Permission denied` になる。読めないディレクトリは「空」ではなく**エラー**で落とす
+
+
+## エミュレータ（層3e）
+
+層3 の既定の実行先は実機ではなくエミュレータ（ADR 0016）。実機が要るのは層3r（同じテストを arm64 で）と層4（目視・投影の同意・fixture の作成）だけ。
+
+| 項目 | 値 |
+| --- | --- |
+| イメージ | `localhost/android-emulator:api37-x86_64`（`--rm`、ビルドイメージとは別タグ） |
+| 中身 | cmdline-tools、platform-tools、emulator、システムイメージ `system-images;android-37;google_apis;x86_64` |
+| API | 26 と 37。26 は minSdk の下限で、これまで実機1台では確かめられなかった |
+| 前提 | ビルドホストに `/dev/kvm`（rootless podman では `--device /dev/kvm` で通す） |
+| 起動 | `-no-window -gpu swiftshader_indirect -no-snapshot -no-audio`。既定は 30〜60 秒（未測定） |
+| 接続 | コンテナ内の `adb` が `emulator-5554` を見る。ホストの adb は使わない |
+
+**x86_64 の `.so` は近似である。** Tesseract4Android 4.9.0 の AAR は `arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64` を同梱しており、エミュレータで動くのは x86_64。実機の arm64 とは別バイナリなので、**層3e が緑でも arm64 が正しいことは保証しない**。層3e が見るのは Android 実行環境での統合（tessdata の展開、JNI のロード、保存経路）と API 水準の差。ABI そのものは層3r で見る。
+
+検証用の APK は x86_64 を含める（debug のみ）。製品の ABI 構成（`arm64-v8a` のみ）は変えない。
+
+`scripts/verify-emulator.sh` の終了コードは、合格 0 / 不合格 1 / 準備の失敗 2 / **KVM が無くスキップ 3**。スキップを成功と同じ 0 にしない。既定ゲートでは 3 を「未検証」として扱い、緑と区別する。
+
+イメージは Google 公式の SDK から組む。第三者のエミュレータイメージは使わない（中身を追えないため）。
 
 ## 検証結果
 
