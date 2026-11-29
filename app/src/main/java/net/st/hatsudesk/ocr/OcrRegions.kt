@@ -211,10 +211,10 @@ fun templateFromDetected(
  */
 fun toPixelRect(band: RowBand, imageWidth: Int, imageHeight: Int): PixelRect? {
     if (imageWidth <= 0 || imageHeight <= 0) return null
-    val x = (band.x * imageWidth).toInt().coerceIn(0, imageWidth - 1)
-    val y = (band.y * imageHeight).toInt().coerceIn(0, imageHeight - 1)
-    val right = ((band.x + band.width) * imageWidth).toInt().coerceIn(x + 1, imageWidth)
-    val bottom = ((band.y + band.height) * imageHeight).toInt().coerceIn(y + 1, imageHeight)
+    val x = (band.x * imageWidth).roundToInt().coerceIn(0, imageWidth - 1)
+    val y = (band.y * imageHeight).roundToInt().coerceIn(0, imageHeight - 1)
+    val right = ((band.x + band.width) * imageWidth).roundToInt().coerceIn(x + 1, imageWidth)
+    val bottom = ((band.y + band.height) * imageHeight).roundToInt().coerceIn(y + 1, imageHeight)
     return PixelRect(x = x, y = y, width = right - x, height = bottom - y)
 }
 
@@ -271,11 +271,12 @@ fun defaultScreenTemplate(): ScreenTemplate {
     )
     return ScreenTemplate(
         params = listOf(
-            band(300, 766, 200, 46), // Vo: 1810
-            band(541, 766, 129, 46), // Da: 2883（#40 の 520..720 は左の「SS+」の「+」
-            // （x 520..539）が入り Tesseract が「5」と誤読して 52883 になる。
-            // 層3e で実測：520→52883、541→2883。右端も隣の「S」を避けて 670 で切る）
-            band(740, 766, 200, 46), // Vi: 1740
+            // 数字だけを包む。左右の列が背景（白）になるまで外へ広げてある（実測: 端の濃い画素 0%）。
+            // 左隣のランクアイコン（S+ / SS+ / S）と、上の色文字（ボーカル等）を巻き込まないこと。
+            // #40 の 520..720 は「SS+」の「+」「S」を抱え、Tesseract が 2883 を 52883 と読んだ。
+            band(332, 772, 129, 40), // Vo: 1810（桁は x 341..450。「0」は 427..450）
+            band(541, 772, 119, 40), // Da: 2883（桁は x 546..654）
+            band(751, 772, 120, 40), // Vi: 1740（桁は x 756..865）
         ),
         hp = band(940, 795, 120, 46), // 38
         total = band(640, 1100, 220, 60), // 合計 +90（未実測、要調整）

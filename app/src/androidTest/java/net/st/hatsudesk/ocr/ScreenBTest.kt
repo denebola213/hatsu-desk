@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileOutputStream
 import net.st.hatsudesk.core.parse.RankingOcr
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,17 +65,16 @@ class ScreenBTest {
         try {
             assertEquals("画面", "B", template.screen)
             val rects = template.params.map { toPixelRect(it, bounds.width, bounds.height) }
-            // 実測: Vo は x 300..500, y 766..812（数字は 347..438, 772..806）
-            // Da は x 520..720（#40 の実測値。この PR では変えない）
-            assertEquals(300, rects[0]!!.x)
-            assertEquals(766, rects[0]!!.y)
-            assertEquals(200, rects[0]!!.width)
-            assertEquals(46, rects[0]!!.height)
-            // Da は x 541..670、幅 129。#40 の 520..720 では左の「SS+」の「+」
-            // （x 520..539）が入り「5」と誤読して 52883 になる（層3e で実測）。
+            // 実測: Vo の箱は x 336..426, y 772..812（数字は x 341..420, y 776..807）
+            // 箱は数字の外側に置き、端の列が背景（白）になるようにしてある。
+            assertEquals(332, rects[0]!!.x)
+            assertEquals(772, rects[0]!!.y)
+            assertEquals(129, rects[0]!!.width)
+            assertEquals(40, rects[0]!!.height)
+            // Da の数字は x 546..626。左の「SS+」の「+」（x 520..539）を抱えないこと
             assertEquals(541, rects[1]!!.x)
-            assertEquals(129, rects[1]!!.width)
-            assertEquals(740, rects[2]!!.x)
+            assertEquals(119, rects[1]!!.width)
+            assertEquals(751, rects[2]!!.x)
             // 体力は行が少し下（数字の上端 795）
             assertEquals(940, toPixelRect(template.hp!!, bounds.width, bounds.height)!!.x)
         } finally {
@@ -134,6 +134,50 @@ class ScreenBTest {
                         "texts=${read.texts}\n"
                     ).toByteArray(),
             )
+        }
+    }
+
+    /**
+     * **帯の箱が、数字以外の文字を巻き込んでいないこと。**
+     *
+     * 「読めた値が合う」だけでは足りない。広い箱でも数字が読めてしまい、隣の文字を
+     * 巻き込んだ定義がテストを通る（実際に Da の箱が x 520..720 で隣の「SS+」の
+     * `+` と `S` を抱え、Tesseract が `2883` を `52883` と読んだ。#45 で修正）。
+     *
+     * 数字の箱なら、**左右の端の列は背景（白）で、その内側から文字が始まる**。
+     * 端の列に濃い画素があれば、箱が文字に食い込んでいる証拠。
+     *
+     * 実測: 黒い文字（輝度 < 100）が右端の列に 2% 以上あれば食い込みとみなす。
+     */
+    @Test
+    fun bandsDoNotSwallowNeighbouringText() {
+        val image = screenCapture("ranking-detail.png")
+        val bitmap = BitmapFactory.decodeFile(image.absolutePath)
+            ?: throw IllegalStateException("画像を読めない")
+        val template = defaultScreenTemplate()
+        try {
+            val named = listOf("Vo" to template.params[0], "Da" to template.params[1], "Vi" to template.params[2])
+            for ((name, band) in named) {
+                val rect = toPixelRect(band, bitmap.width, bitmap.height)!!
+                for ((side, x) in listOf("左端" to rect.x, "右端" to rect.x + rect.width - 1)) {
+                    val dark = (0 until rect.height).count { y ->
+                        val pixel = bitmap.getPixel(x, rect.y + y)
+                        val luminance =
+                            (0.299 * android.graphics.Color.red(pixel) +
+                                0.587 * android.graphics.Color.green(pixel) +
+                                0.114 * android.graphics.Color.blue(pixel))
+                        luminance < 100
+                    }
+                    val ratio = dark.toDouble() / rect.height
+                    assertTrue(
+                        "$name の${side}の列（x=$x）に文字が食い込んでいる（濃い画素 ${"%.0f".format(ratio * 100)}%）。" +
+                            "箱を内側に詰めること",
+                        ratio < 0.02,
+                    )
+                }
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
