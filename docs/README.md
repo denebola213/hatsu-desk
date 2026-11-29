@@ -34,6 +34,7 @@ hatsu-desk の設計と ADR。**このディレクトリが正**で、変更は 
 | [0017](adr/0017-detect-row-bands-at-runtime.md) | 行帯は実行時に画像から決める（評価点の列を1回 OCR し、単語ボックスをピッチの格子に当てる） |
 | [0018](adr/0018-grade-by-text-then-icon-hash.md) | 評価グレードは文字優先、アイコンは pHash＋色で照合し、決められなければ決めない |
 | [0019](adr/0019-screen-b-params-measured.md) | 画面B のパラメータは実画面 1080×2340 の実測値を既定にし、等倍で読む |
+| [0020](adr/0020-deck-roi-overlaps-rental-badge.md) | レンタル札はサポート ROI と重なる。照合から除かず属性として残す |
 
 ## 読み方
 

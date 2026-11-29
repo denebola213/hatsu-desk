@@ -9,8 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import net.st.hatsudesk.core.parse.RankingOcr
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,27 +90,26 @@ class ScreenBTest {
     }
 
     /**
-     * 画面A（ランキング）の fixture の前提を記録する。
+     * 画面A（ランキング）の既存の読み取りが壊れていないこと（M2-1 の受入条件）。
      *
-     * 元の名は `rankingScreenStillReadsSixRows`（PR #40）。画面A の受入条件は
-     * 「1080×2410 以外の解像度でも6行が読める」ではなく
-     * 「**行帯を自動検出して6行読める**」なので、検出を要求していた。
+     * 画面A の受入条件は「1080×2410 以外の解像度でも6行が読める」ではなく
+     * 「**行帯を自動検出して6行読める**」こと。なので検出を要求し、6行を主張する。
      *
-     * 選んだ道: **検出が効かないので、6行の期待値を実測に直さない。**
-     * `ranking.png` は M2-1 の前提（1080×2410 の評価点列がある画面）を満たさない
-     * 別画面（1080×2340 のイベントランキング。評価点列は x 690..915 付近にあり、
+     * ただし現行 fixture の `ranking.png` は M2-1 の前提を満たさない別画面
+     * （1080×2340 のイベントランキング。評価点列は x 690..915 付近にあり、
      * M2-1 の検出帯 x 515..844 からはみ出す。7行写り＋下部に「未所持」フィルタ。
-     * 実測 2026-11-29）なので、期待値をこの画像に合わせると
-     * 「自動検出が効くこと」の検証にならない。黙って緩めない。
+     * Issue #44）なので、検出が効かないときは Assume で「未達」を明示する。
+     * 黙って期待値を緩めない（`assertFalse` で壊れた状態を固定しない）。
      *
-     * 実測（端末の層3e と、同一エンジン Tesseract 5.5＋同一 whitelist＋PSM 6 の
-     * ホスト再現で一致）: 検出帯の OCR は断片（`26,52`、`pp26,2` など）だけで
-     * 評価点にパースできる語が無く、[RowBandFinder] は最小行数 3 に届かず null。
-     * よって `autoDetected=false` で `regions.json` の帯に戻り、その6帯の読みは
-     * `2`、`0` の断片のみで行数 0（端末実測 `texts=[, 2, , , , 0]`）。
-     * 下の2件はこの事実を固定する主張で、緑を保つ。
-     * 正しい fixture（M2-1 の前提を満たす画面）が来たら、このテストを
-     * 6行の期待値に戻す（`assertFalse` が赤で知らせる）。
+     * 切り分け済み（2026-11-29）: `origin/main`（3985138）の APK を現行 fixture で
+     * 層3eにかけても同じく `autoDetected=false` で行数 0。`TesseractOcr`／
+     * `RowBandFinder`／`RankingOcr`／`defaultTemplate` はこの PR の差分で
+     * 触っていない（`git diff origin/main...HEAD` で空を確認）。**差分が原因ではない。**
+     * 同一エンジン（Tesseract 5.5）＋同一 whitelist＋PSM 6 のホスト再現でも一致:
+     * 検出帯の OCR は断片（`26,52`、`pp26,2` など）だけで評価点にパースできる語が
+     * 無く、[RowBandFinder] は最小行数 3 に届かず null。
+     *
+     * 正しい fixture が来て検出が効いたら、下の6行の主張がそのまま走る。
      */
     @Test
     fun rankingScreenStillReadsSixRows() {
@@ -121,16 +118,15 @@ class ScreenBTest {
         val result = TesseractOcr.read(context.assets, filesDir, image, hint)
         val rows = RankingOcr.parseRows(result.template.firstRank, result.texts)
         writeRankingReport(result, rows)
-        assertFalse(
-            "行帯の自動検出が効いた。fixture が M2-1 の前提を満たす画面に" +
-                "差し替わった合図なので、このテストを6行の期待値に戻す",
+        assumeTrue(
+            "未達 (Issue #44): fixture が M2-1 の前提を満たさない別画面のため " +
+                "行帯の自動検出が効かない。" +
+                "autoDetected=${result.autoDetected}, texts=${result.texts}",
             result.autoDetected,
         )
-        assertEquals(
-            "フォールバック帯の読み（2026-11-29 端末実測では `2`、`0` の断片のみで行数 0）",
-            0,
-            rows.size,
-        )
+        assertEquals("行数", 6, rows.size)
+        // 実画面の6行（1位から。PR #40 の実測）
+        assertEquals(listOf(26547, 26216, 26201, 26197, 25950, 25892), rows.map { it.evalPoint })
     }
 
     private fun writeRankingReport(read: TesseractOcr.OcrRead, rows: List<net.st.hatsudesk.core.parse.RankingRow>) {
