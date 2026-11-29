@@ -22,11 +22,12 @@ SilverBullet（notes.st-albireo.net）にも同じ内容の写しがある。読
 | [0005](adr/0005-build-in-rootless-podman.md) | ビルド環境はホストの rootless podman に置き、常駐させない |
 | [0006](adr/0006-eval-point-as-observed.md) | 評価点は再計算せず、画面の % は保存しない |
 | [0007](adr/0007-split-core-and-app.md) | モジュールを `:core` と `:app` に分ける |
-| [0008](adr/0008-mlkit-bundled-japanese.md) | OCR は ML Kit の日本語 bundled を使う |
+| [0008](adr/0008-mlkit-bundled-japanese.md) | OCR は ML Kit の日本語 bundled を使う（ADR 0013 で置換） |
 | [0009](adr/0009-card-dictionary-grown-by-capture.md) | カード辞書は同梱せず、詳細撮影で育てる |
 | [0010](adr/0010-enforce-no-internet.md) | 通信権限を持たないことをビルドで強制する |
 | [0011](adr/0011-core-stays-within-android-api.md) | `:core` で使う JDK API を Android の API 水準に収める |
 | [0012](adr/0012-overlay-burn-in-black-marker.md) | オーバーレイの焼き付きは `FLAG_SECURE` の黒い印と hide で排除する |
+| [0013](adr/0013-tesseract-no-player-names.md) | OCR は Tesseract＋`jpn` fast を使い、プレイヤー名をデータとして持たない |
 
 ## 読み方
 
