@@ -31,6 +31,9 @@ android {
         ndk {
             abiFilters += "arm64-v8a"
         }
+
+        // 実機の計測用。UI を触らないテストだけを置く（ロック解除が要らない検証）。
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -70,4 +73,11 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit4)
+
+    // 実機の計測は「UI を触らない」形に限る（端末のロック解除を要らない検証にする）。
+    // Activity もタップも使わないので、画面が点いていなくても走る。
+    androidTestImplementation(libs.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
 }
