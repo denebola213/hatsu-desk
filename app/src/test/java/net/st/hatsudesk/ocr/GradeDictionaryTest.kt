@@ -39,7 +39,7 @@ class GradeDictionaryTest {
         dict = GradeRecognizer.add(dict, feature(0x1111), "S4")
         dict = GradeRecognizer.add(dict, feature(0x2222), "S4")
         assertEquals(1, dict.templates.size)
-        assertEquals(0x2222L.toString(16), dict.templates[0].hashHex)
+        assertEquals(java.lang.Long.toUnsignedString(0x2222L, 16), dict.templates[0].hashHex)
         assertEquals(2, dict.templates[0].samples)
     }
 

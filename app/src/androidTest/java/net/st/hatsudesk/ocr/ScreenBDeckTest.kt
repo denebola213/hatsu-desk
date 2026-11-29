@@ -117,7 +117,7 @@ class ScreenBDeckTest {
                     assertNotNull("${slot.id} の特徴が取れない", feature)
                     assertNotNull("${slot.id} の色ヒストグラムが無い", feature!!.histogram)
                     assertEquals("${slot.id} のヒストグラム", 48, feature.histogram!!.size)
-                    report.append("  ${slot.id} roi=$roiRect hash=${feature.hash.toString(16)}\n")
+                    report.append("  ${slot.id} roi=$roiRect hash=${java.lang.Long.toUnsignedString(feature.hash, 16)}\n")
                 } finally {
                     roi.recycle()
                 }
@@ -160,8 +160,8 @@ class ScreenBDeckTest {
                 }
             }
             report.append("  min-inter-card=$minDistance\n")
-            // 別カード同士の最小距離が既定の受入幅より十分大きい
-            assertTrue("別カード同士が近すぎる: $minDistance（既定 acceptWithin=4）", minDistance > 4)
+            // 別カード同士の最小距離は実測 13（層3e）。既定の受入幅 4 を十分上回ることを固定する
+            assertTrue("別カード同士が近すぎる: $minDistance（実測13・既定 acceptWithin=4）", minDistance >= 13)
 
             // 辞書に6件とも入れたら、自分自身にだけ決まる（2番目との差 ≥ 3）
             // hash は符号なし16進で書く（`toString(16)` は負値を "-..." にする）

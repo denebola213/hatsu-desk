@@ -166,7 +166,7 @@ class DeckRecognizerTest {
         dict = DeckRecognizer.add(dict, feature(0x1111), "SP_SSR_0001")
         dict = DeckRecognizer.add(dict, feature(0x2222), "SP_SSR_0001")
         assertEquals(1, dict.templates.size)
-        assertEquals(0x2222L.toString(16), dict.templates[0].hashHex)
+        assertEquals(0x2222L.let { java.lang.Long.toUnsignedString(it, 16) }, dict.templates[0].hashHex)
         assertEquals(2, dict.templates[0].samples)
     }
 

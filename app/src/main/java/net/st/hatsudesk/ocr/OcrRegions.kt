@@ -272,7 +272,7 @@ fun defaultScreenTemplate(): ScreenTemplate {
     return ScreenTemplate(
         params = listOf(
             band(300, 766, 200, 46), // Vo: 1810
-            band(541, 766, 129, 46), // Da: 2883（左の「SS+」の「+」が 520..539 に入り「5」と誤読されたため右へずらした。層3e で実測）
+            band(520, 766, 200, 46), // Da: 2883（帯の左端の見直しは別PR fix/m2-da-band で扱う）
             band(740, 766, 200, 46), // Vi: 1740
         ),
         hp = band(940, 795, 120, 46), // 38
