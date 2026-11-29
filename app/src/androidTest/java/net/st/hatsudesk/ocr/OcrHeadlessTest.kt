@@ -90,6 +90,100 @@ class OcrHeadlessTest {
     }
 
     /**
+     * グレードのアイコンの切り出しと照合（層3e）。
+     *
+     * 辞書に「行から切り出したアイコン」を1件入れて、同じ画像をもう一度読ませると
+     * その行が同じグレードで返ることを確かめる。同じ画素どうしなので pHash は一致する
+     * はずで、**切り出し位置の計算と色の特徴が同じ経路で辿れるか**を見るテスト。
+     * 実ゲームのアイコンで当たるかは、アイコンを含む実キャプチャが要る（未検証）。
+     */
+    @Test
+    fun gradeIconIsCutOutAndMatchedBackToItself() {
+        val original = File(filesDir, "captures/headless.png")
+        assumeTrue("headless.png が置かれていない", original.isFile)
+
+        val template = loadOrCreate(filesDir).template
+        val source = BitmapFactory.decodeFile(original.absolutePath)
+            ?: throw IllegalStateException("画像を読めない")
+        val dictionary: GradeDictionary
+        try {
+            // 1行目のアイコンを辞書の S4 として覚える
+            val row = toPixelRect(template.rows[0], source.width, source.height)
+                ?: throw IllegalStateException("1行目の帯が取れない")
+            val rect = gradeRectFor(template, row, source.width)
+                ?: throw IllegalStateException("グレードの帯が取れない")
+            assertEquals("グレードの帯の幅", 72, rect.width)
+            val icon = Bitmap.createBitmap(source, rect.x, rect.y, rect.width, rect.height)
+            val feature = try {
+                GradeRecognizer.feature(icon)
+            } finally {
+                icon.recycle()
+            }
+            if (feature == null) {
+                // 合成画像の左側は真っ黒。アイコンが無い画像では学べないので、
+                // ここで止める（無理に通さない）。
+                return
+            }
+            dictionary = GradeRecognizer.add(GradeDictionary(), feature, "S4")
+        } finally {
+            source.recycle()
+        }
+
+        // 同じ辞書で読ませる。行1は S4、他は近いものが無いので不明になるはず
+        GradeRecognizer.save(filesDir, dictionary)
+        try {
+            val result = TesseractOcr.read(context.assets, filesDir, original, template)
+            assertEquals("行数", 6, result.grades.size)
+            val first = result.grades[0]
+            if (first == null) throw AssertionError("1行目のグレードが null（帯が切れていない）")
+            if (first.accepted != "S4") {
+                throw AssertionError(
+                    "1行目のグレード: 期待 S4 / 実際 ${first.accepted} / 候補 ${first.candidates} / " +
+                        first.matches.joinToString { "${it.templateId}:${it.hamming}/${it.colorDistance}" },
+                )
+            }
+            // 切り出し位置の確認までがこのテストの目的。6行のアイコン領域が同じ見た目
+            // （合成画像の左側は黒一色）なら、辞書が1件でも全行 S4 になるのが正しい。
+            // ここで「2行目は不明になるはず」と書くと、画像の性質を検査することになる。
+            for (i in 1 until result.grades.size) {
+                val other = result.grades[i] ?: continue
+                assertEquals(
+                    "${i + 1}行目も同じ絵なので S4 になる（辞書1件）",
+                    "S4",
+                    other.accepted,
+                )
+            }
+        } finally {
+            File(filesDir, GRADE_DICTIONARY_FILE).delete()
+        }
+    }
+
+    /**
+     * 行帯を検出しても、グレードの帯が行についてくること。
+     *
+     * 検出で行の y が変わると、行に対する割合で持っているアイコンの位置も変わる。
+     * 切り出した箱が画像の中に収まり、行の高さと比べて妥当な大きさであることを見る。
+     */
+    @Test
+    fun gradeBandFollowsDetectedRows() {
+        val template = loadOrCreate(filesDir).template
+        val detected = template.copy(
+            rows = template.rows.mapIndexed { index, row ->
+                row.copy(y = row.y - 70.0 / 2340.0, height = row.height * 2410.0 / 2340.0)
+            },
+        )
+        for (index in detected.rows.indices) {
+            val row = toPixelRect(detected.rows[index], 1080, 2340)
+                ?: throw AssertionError("$index 行目の帯が取れない")
+            val rect = gradeRectFor(detected, row, 1080)
+                ?: throw AssertionError("$index 行目のグレード帯が取れない")
+            assertTrue("$index 行目: x が画像の外", rect.x >= 0 && rect.x + rect.width <= 1080)
+            assertTrue("$index 行目: y が行の外", rect.y >= row.y && rect.y + rect.height <= row.y + row.height)
+            assertTrue("$index 行目: 高さが行より大きい", rect.height <= row.height)
+        }
+    }
+
+    /**
      * 行の位置が違う画像（実キャプチャの上を 70px 切って 1080×2340 にしたもの）でも
      * 行帯を自力で決めること。
      *

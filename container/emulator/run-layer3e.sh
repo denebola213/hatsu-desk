@@ -87,6 +87,10 @@ ROWS=$(printf '%s\n' "$REPORT" | grep -c '^row rank=' || true)
 [[ -n "$REPORT" ]] && printf '%s\n' "$REPORT" | head -12
 
 if grep -qE 'INSTRUMENTATION_FAILED|FAILURES!!!|^FAILED' "$OUT"; then
+  # 失敗の理由は tail で切られて消える。落ちたテスト名と例外の頭だけを出す
+  # （コンテナは --rm で消えるので、ここで出さないと外から読めない）。
+  echo "--- 失敗したテスト ---" >&2
+  grep -E '^[0-9]+\) |^java\.|^net\.st\.' -A2 "$OUT" | head -24 >&2
   echo "✗ instrumentation が失敗した（詳細: $OUT）" >&2; exit 1
 fi
 SEEN=$(grep -oE '^OK \([0-9]+ tests?\)' "$OUT" | grep -oE '[0-9]+' || true)

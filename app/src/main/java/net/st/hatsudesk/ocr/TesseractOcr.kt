@@ -39,6 +39,8 @@ object TesseractOcr {
         val template: RegionTemplate,
         val autoDetected: Boolean,
         val texts: List<String>,
+        /** 行ごとのグレード（読めなければ null）。[texts] と同じ長さ。 */
+        val grades: List<GradeRead?> = List(texts.size) { null },
     )
 
     /**
@@ -68,7 +70,17 @@ object TesseractOcr {
                 val detected = if (hint.autoDetect) detectBands(api, source, hint) else null
                 val template = detected ?: hint
                 val texts = readRows(api, source, template)
-                return OcrRead(template = template, autoDetected = detected != null, texts = texts)
+                val grades = if (template.gradeBand != null) {
+                    readGrades(source, template, GradeRecognizer.load(filesDir))
+                } else {
+                    List(texts.size) { null }
+                }
+                return OcrRead(
+                    template = template,
+                    autoDetected = detected != null,
+                    texts = texts,
+                    grades = grades,
+                )
             } finally {
                 api.recycle()
             }
@@ -140,6 +152,31 @@ object TesseractOcr {
             iterator.delete()
         }
         return words
+    }
+
+    /**
+     * 行ごとにグレードのアイコンを切り出して照合する。Tesseract は使わない。
+     *
+     * 辞書が空なら全行 null（まだ何も学んでいない）。行の数だけ切り出すが、
+     * 1件あたりは 64×64 程度なので軽い。
+     */
+    private fun readGrades(
+        source: Bitmap,
+        template: RegionTemplate,
+        dictionary: GradeDictionary,
+    ): List<GradeRead?> = template.rows.map { band ->
+        val row = toPixelRect(band, source.width, source.height)
+        val rect = row?.let { gradeRectFor(template, it, source.width) }
+        if (rect == null) {
+            null
+        } else {
+            val icon = Bitmap.createBitmap(source, rect.x, rect.y, rect.width, rect.height)
+            try {
+                GradeRecognizer.recognise(icon, dictionary)
+            } finally {
+                icon.recycle()
+            }
+        }
     }
 
     /**
