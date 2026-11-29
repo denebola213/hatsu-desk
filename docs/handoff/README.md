@@ -1,0 +1,131 @@
+# hatsu-desk 引き継ぎ（M2 を別セッションで始めるための整理）
+
+2026-11-29 時点。**この文書は「次に触る人」が最初に読むもの。** 設計は `docs/design/01-ranking-deck-viewer.md`（v0.11）、決定は `docs/adr/` が正で、ここは現在地と手順だけをまとめる。
+
+## 1. 現在地
+
+| 項目 | 値 |
+| --- | --- |
+| main | `86ee096`（PR #28 まで squash 済み） |
+| テスト | **189件**（`:core` 46 / `:app` 143）failures 0 errors 0 skipped 0 |
+| 実機 | Pixel 10 Pro / API 37 / 1080×2410。無線 `192.168.20.223:34675`、USB `58081FDCH001DK`（**同じ端末が2経路で見える**） |
+| 実機で確認済み | 画面Aの6行読み取り（26,547 / 26,342 / 26,216 / 26,201 / 26,197 / 25,950）、保存6件、同じ画像の再保存は重複6件、ロック中でも instrumentation が通る |
+| APK | 22,357,467 bytes（Tesseract arm64 で +8.75MiB）、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
+| open の Issue | なし（M2 用に1本立てる。下書きは `docs/handoff/m2-issue.md`） |
+
+M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り込み）は終わっている。**M2 の中身は「画面Bの読み取り」と「M1 から持ち越した2点」**（グレード、行帯の自動検出）。
+
+## 2. 決めたことで、蒸し返さなくてよいもの
+
+| ADR | 決定 | 効いている範囲 |
+| --- | --- | --- |
+| 0001 | スクリーンショットを共有しない | 抽出はすべて端末内 |
+| 0002 | 録画＋オーバーレイの取得ボタン | 取り込み経路 |
+| 0003 | 集計は「サポートの組み合わせ」で見る（単体採用率は使わない） | M5 の集計設計 |
+| 0004 | 保存は文書指向（JSON をファイルに置く） | `:core` のストア |
+| 0005 | ビルドは rootless podman のコンテナ | desktop の `scripts/abuild.sh` |
+| 0006 | 評価点は「観測値」として持つ | `run.eval_point` |
+| 0007 | `:core` と `:app` を分ける | テストの層 |
+| **0008** | ~~ML Kit の日本語 bundled~~ → **0013 で置換**。ADR 0008 は履歴として読むだけ | — |
+| 0009 | カード辞書は詳細撮影で育てる | M3 |
+| 0010 | `INTERNET` を宣言しない（`abuild.sh` が merged manifest を検査） | 全依存の採否 |
+| 0011 | `:core` は Android の API 面に収める（`Files.readString` などを使わない） | `:core` |
+| 0012 | 焼き付きは `FLAG_SECURE` の黒矩形で検出する（隠す用途には使えない） | 取得ボタン |
+| 0013 | OCR は Tesseract4Android＋`jpn` fast、`arm64-v8a` のみ。**プレイヤー名はデータとして持たない**。重複は `(ranking_id, rank, eval_point)` で、`eval_point` が違えば別レコード | 読み取りと取り込み |
+
+## 3. 破ってはいけない制約
+
+- **`INTERNET` を宣言しない。** 依存を足す前に `aapt2 dump permissions` で merged manifest を見る（ML Kit はこれで落ちた）
+- **プレイヤー名をデータとして持たない。** 抽出結果にも重複キーにも入れない。元画像に写るのは構わない（画像の保存挙動は変えない）
+- **ゲーム画像・カード辞書をリポジトリにも APK にも入れない**（テストの材料は OCR のテキストだけ）
+- **ゲームの操作・自動タップ・`AccessibilityService` による画面読み取り・通信傍受を実装しない。** エージェントが触ってよいのは自アプリの UI と、`am instrument` / `uiautomator dump` / `screencap` / `logcat` / `run-as` だけ
+- **投影の同意（MediaProjection）は押さない。** 所有者の明示がある端末に限り `appops set <pkg> PROJECT_MEDIA allow` で飛ばせる（この端末は許可済み）
+
+## 4. 開発の回し方
+
+**ビルドは必ず desktop で。** エージェントのコンテナに JDK・SDK・podman・adb は無い。
+
+```bash
+# 1) 送る
+rsync -az --delete -e 'ssh -F /home/hermeswebui/.hermes/home/.ssh/config' \
+  --exclude .git --exclude build --exclude .gradle --exclude .kotlin ./ desktop:hz-work/
+# 2) ビルド・テスト
+ssh -F /home/hermeswebui/.hermes/home/.ssh/config desktop \
+  'cd ~/hz-work && bash scripts/abuild.sh :core:test :app:testDebugUnitTest --rerun-tasks'
+# 3) 件数は stdout ではなくレポートから数える
+#    */build/test-results/*/*.xml の tests / failures / errors / skipped を合計
+```
+
+- **ssh 越しの複数行はファイルにしてから流す。** クォートを重ねると `hostname contains invalid characters` や `unmatched "` で落ちる。`bash -s` に食わせるのも駄目（PATH が最小になり `adb` が見つからず、しかも無言で成功する）
+- **`.so` を触る変更は `assembleDebug` を流し直す。** 単体テストは APK を作らないので、古い APK を入れて測る事故が起きる（実測あり）
+- push は GitHub App の token を `http.extraheader` で直接付ける:
+  ```bash
+  TOK=$(printf 'protocol=https\nhost=github.com\n\n' | /home/hermeswebui/.hermes/bin/git-credential-app.sh get | sed -n 's/password=//p')
+  AUTH=$(printf 'x-access-token:%s' "$TOK" | base64 -w0)
+  git -c http.extraheader="Authorization: Basic $AUTH" push origin HEAD:<branch>
+  ```
+- **PR は main へ。Approve はレビュー用 App、squash は実装用 App**（`GH_APP_PROFILE=review|impl` で `harness/tools/gh` を呼ぶ）。ブランチ保護で 1 approve が要る
+- モデルの割り当ては `/home/hermeswebui/.hermes/bin/tier.py`（`design` / `impl` = `muse-spark-1.3-contributor` @ opencode-go、`kimi`、`deepseek`、`muse`）
+
+## 5. 検証（ロック解除なしで回す）
+
+設計 §13.5 の4層。**人間の操作が要るのは最下層だけ。**
+
+| 層 | 走る場所 | 何を確かめる | コマンド |
+| --- | --- | --- | --- |
+| 1 | desktop の JVM | 解析・重複キー・取り込み・画素計算・状態遷移 | `bash scripts/abuild.sh :core:test :app:testDebugUnitTest` |
+| 2 | desktop の Tesseract CLI | 行帯と文字候補の当たり | 画像を切って `tesseract x.png - -l jpn --psm 7 -c tessedit_char_whitelist=…` |
+| 3 | 端末（Activity なし） | native Tesseract・学習データの SHA-256・実 PNG の読み取り・取り込み | `DEVICE=192.168.20.223:34675 bash scripts/verify-device.sh /tmp/x.png` |
+| 4 | 端末で人間 | 投影の同意、新しい画面の撮影、見た目 | — |
+
+層3は `am instrument` を直接叩くので**ロック画面が出ていても走る**（実測: `isKeyguardShowing=true` で 4件 0.41秒）。結果は `files/headless-report.txt` に原文と解析結果を書く。
+
+**検証の落とし穴（全部実測して踏んだ）**
+
+- `am instrument` は**失敗しても終了コード 0** のことがある。`OK (n tests)` / `FAILURES!!!` を文字列で見る
+- `adb install` が**返ってこない**ことがある（21分ハング）。`adb push` → `pm install -r -t` は1〜2秒
+- 休止（Doze）中は `pm install` が空応答で落ちる。`input keyevent 224`（点灯のみ）して再試行
+- 画面を消している間は `input` が効かない（検証の層3は画面を使わないので無関係）
+- `uiautomator dump` は**見えている範囲しか返さない**。IME が開いていると下のボタンが出てこない（`dumpsys input_method` で確認 → `keyevent 4` で閉じる → bounds を取り直す）
+- タップ座標をスクショの目視で決めない。`uiautomator dump` の bounds を使う（実測で 80〜130px 外れる）
+- `uiautomator dump` を並行で叩くと端末側が落ちる（`UiAutomationService already registered`）。1台1タスクで直列に
+
+## 6. 未検証・残っている穴
+
+- **API 26〜36 での動作**（検証端末は API 37 のみ）
+- **暗いゲーム画面での読み取り**（通したのは明るいランキング画面だけ。輝度閾値 3.0 が「撮れませんでした」を頻発させないか）
+- **2ページ目以降の読み取り UI**（`regions.json` の `firstRank` を書き換えれば読めるが画面から触れない）
+- **評価グレードは読んでいない**（`parseGrade` は常に null）
+- **行帯は 1080×2410 の実測値**（他端末ではずれる）
+- `uiautomator dump` の二重起動クラッシュ、`connectedDebugAndroidTest` は使っていない（`am instrument` を直接叩く方が速い）
+
+## 7. ファイルの地図
+
+| 場所 | 中身 |
+| --- | --- |
+| `core/src/main/kotlin/net/st/hatsudesk/core/parse/RankingOcr.kt` | OCR テキスト → `RankingRow`（丸数字・全角・行割れの吸収、6桁は不明として捨てる） |
+| `core/.../aggregate/RunIngest.kt` | 取り込みと重複判定（`(ranking_id, rank, eval_point)`） |
+| `core/.../model/` | `Run` など（`producerId` は削除済み） |
+| `app/.../ocr/TesseractOcr.kt` | Tesseract のアダプタ。`EVAL_POINT_CHARS`（文字候補）と PSM |
+| `app/.../ocr/OcrRegions.kt` | `regions.json` の読み書きと既定値（実測値） |
+| `app/.../ocr/RowCropper.kt` | 行帯の切り出し（等倍。拡大はしない） |
+| `app/.../ui/OcrConfirmScreen.kt` | 読み取り結果の確認・編集・保存 |
+| `app/.../capture/` | 投影・取得ボタン・焼き付き検出（M1） |
+| `app/src/androidTest/.../OcrHeadlessTest.kt` | 実機の UI なし検証（層3） |
+| `scripts/verify-device.sh` | 層3を1コマンドで回す（合否を文字列で判定、終了コード 0/1/2） |
+| `scripts/abuild.sh` | ビルドラッパー（末尾で `INTERNET` を検査） |
+
+## 8. ブランチと作業ツリーの棚卸し
+
+- **作業ツリーは main の1つだけ**にした（`/workspace/apps/hatsu-desk`）。以前の検証用ツリー13個は削除済み
+- **リモートに残っているブランチは歴史**（squash 済みの `feat/*` `docs/*` `m1/*` `harness/*`、計測用の `spike/mlkit-size` `spike/tesseract-size`）。消しても内容は main にあるが、`spike/*` は実測の証跡なので残してある
+- 新しく切るときは `origin/main` から。**作業ブランチ名は `feat/m2-<内容>`**
+
+## 9. 次の一手（M2 の順序）
+
+1. **行帯の自動検出**から。`pt` を伴う数字の並びを探して6行の帯を決める。検証は層1（縮小画像を JVM に食わせる）と層2（desktop の Tesseract）で回せるので、**端末を触らずに反復できる**
+2. **グレード**。アイコン領域を別に切り出して、テンプレート一致か pHash。ここで M2 のアイコン照合の道具（正規化・pHash）を先に作ってしまう
+3. **画面B**。パラメータ3値 → 編成のタイル切り出し → 照合 → 未取得の検出
+4. 各段で `verify-device.sh` に項目を足し、**層3で回る形を崩さない**
+
+設計を変えるときは、設計書（`docs/design/`）を上書きして育て、決定は ADR に追記する（既存 ADR は書き換えない）。
