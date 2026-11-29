@@ -66,11 +66,14 @@ class ScreenBTest {
             assertEquals("画面", "B", template.screen)
             val rects = template.params.map { toPixelRect(it, bounds.width, bounds.height) }
             // 実測: Vo は x 300..500, y 766..812（数字は 347..438, 772..806）
+            // Da は x 541..670（左の「SS+」の「+」が 520..539 に入り
+            // 「5」と誤読されたため右へずらした。層3e で実測）
             assertEquals(300, rects[0]!!.x)
             assertEquals(766, rects[0]!!.y)
             assertEquals(200, rects[0]!!.width)
             assertEquals(46, rects[0]!!.height)
-            assertEquals(520, rects[1]!!.x)
+            assertEquals(541, rects[1]!!.x)
+            assertEquals(129, rects[1]!!.width)
             assertEquals(740, rects[2]!!.x)
             // 体力は行が少し下（数字の上端 795）
             assertEquals(940, toPixelRect(template.hp!!, bounds.width, bounds.height)!!.x)

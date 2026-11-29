@@ -2,7 +2,9 @@ package net.st.hatsudesk.ocr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * 画面B の帯の計算（JVM のみ。Bitmap を要さない部分）。
@@ -28,7 +30,12 @@ class ScreenTemplateTest {
         assertEquals(200, vo.width)
         assertEquals(46, vo.height)
 
-        assertEquals(520, rectAt(template, 1, 1080, 2340)!!.x)
+        // Da は左の「SS+」の「+」（x 520..539）が「5」と誤読されたため
+        // 541..670 にずらした（層3e で実測。Tesseract CLI でも再現・確認）。
+        val da = rectAt(template, 1, 1080, 2340)!!
+        assertEquals(541, da.x)
+        assertEquals(129, da.width)
+
         assertEquals(740, rectAt(template, 2, 1080, 2340)!!.x)
 
         val hp = toPixelRect(template.hp!!, 1080, 2340)!!
@@ -77,5 +84,154 @@ class ScreenTemplateTest {
     fun screenBDoesNotShareTheReferenceHeightOfScreenA() {
         assertEquals(2410, REFERENCE_HEIGHT.toInt())
         assertEquals(2340, defaultScreenTemplate().referenceHeight)
+    }
+
+    // ---- Issue #41: 編成10枠（層1） ----
+
+    /** ±2px の往復を確かめる補助。比率→画素→比較。 */
+    private fun assertRectNear(expected: PixelRect, actual: PixelRect?, tolerance: Int = 2) {
+        val rect = actual ?: throw AssertionError("帯が画像の外: 期待=$expected")
+        fun near(name: String, want: Int, got: Int) {
+            assertTrue("$name がずれた: 期待=$want 実測=$got", abs(want - got) <= tolerance)
+        }
+        near("x", expected.x, rect.x)
+        near("y", expected.y, rect.y)
+        near("width", expected.width, rect.width)
+        near("height", expected.height, rect.height)
+    }
+
+    /** 編成10枠が Issue #41 の実測画素と一致する（1080×2340、±2px）。 */
+    @Test
+    fun deckFramesMatchTheMeasuredPixels() {
+        val template = defaultScreenTemplate()
+        assertEquals("支援6枠", 6, template.supports.size)
+        assertEquals("記憶4枠", 4, template.memories.size)
+        assertEquals(1080, template.referenceWidth)
+        assertEquals(2340, template.referenceHeight)
+
+        val expectedSupports = listOf(
+            PixelRect(88, 1050, 288, 162), // S1
+            PixelRect(392, 1050, 288, 162), // S2
+            PixelRect(88, 1232, 288, 162), // S3
+            PixelRect(392, 1232, 288, 162), // S4
+            PixelRect(88, 1414, 288, 162), // S5
+            PixelRect(392, 1414, 288, 162), // S6
+        )
+        template.supports.forEachIndexed { index, band ->
+            assertRectNear(expectedSupports[index], toPixelRect(band, 1080, 2340))
+        }
+        val expectedMemories = listOf(
+            PixelRect(763, 1049, 227, 128), // M1
+            PixelRect(763, 1182, 227, 128), // M2
+            PixelRect(763, 1314, 227, 128), // M3
+            PixelRect(763, 1446, 227, 128), // M4
+        )
+        template.memories.forEachIndexed { index, band ->
+            assertRectNear(expectedMemories[index], toPixelRect(band, 1080, 2340))
+        }
+    }
+
+    /** 枠番号が S1..S6 / M1..M4 の順に付く。 */
+    @Test
+    fun deckSlotsAreNumbered() {
+        val slots = deckSlots(defaultScreenTemplate(), 1080, 2340)
+        assertEquals(
+            listOf("S1", "S2", "S3", "S4", "S5", "S6", "M1", "M2", "M3", "M4"),
+            slots.map { it.id },
+        )
+        assertTrue(slots.take(6).all { it.kind == DeckKind.SUPPORT })
+        assertTrue(slots.drop(6).all { it.kind == DeckKind.MEMORY })
+    }
+
+    /** 照合 ROI がカード矩形の中に収まる（はみ出さない）。 */
+    @Test
+    fun deckRoisStayInsideTheirCards() {
+        for (slot in deckSlots(defaultScreenTemplate(), 1080, 2340)) {
+            val roi = (if (slot.kind == DeckKind.SUPPORT) supportRoiFor(slot.rect) else memoryRoiFor(slot.rect))
+                ?: throw AssertionError("${slot.id} の ROI が切れない")
+            assertTrue("${slot.id} の ROI が左にはみ出す", roi.x >= slot.rect.x)
+            assertTrue("${slot.id} の ROI が上にはみ出す", roi.y >= slot.rect.y)
+            assertTrue("${slot.id} の ROI が右にはみ出す", roi.x + roi.width <= slot.rect.x + slot.rect.width)
+            assertTrue("${slot.id} の ROI が下にはみ出す", roi.y + roi.height <= slot.rect.y + slot.rect.height)
+            assertTrue("${slot.id} の ROI が潰れている", roi.width >= 8 && roi.height >= 8)
+        }
+    }
+
+    /** 比率なので、同じ縦横比の別解像度でも同じ相対位置に落ちる（編成枠）。 */
+    @Test
+    fun deckFramesScaleWithTheImage() {
+        val slots = deckSlots(defaultScreenTemplate(), 540, 1170)
+        assertEquals(10, slots.size)
+        val s1 = slots[0]
+        assertEquals("S1", s1.id)
+        assertRectNear(PixelRect(44, 525, 144, 81), s1.rect)
+        assertRectNear(PixelRect(381, 723, 113, 64), slots[9].rect) // M4
+    }
+
+    private fun intersects(a: PixelRect, b: PixelRect): Boolean =
+        a.x < b.x + b.width && b.x < a.x + a.width &&
+            a.y < b.y + b.height && b.y < a.y + a.height
+
+    /**
+     * ROI が既知のオーバーレイ（底辺の虹帯・右下のタイプ円）を避けている。
+     *
+     * 虹帯は y 0.90 以降、タイプ円は中心 (0.915, 0.765)・径 0.15W。
+     * ROI（y 0.02..0.60）はどちらにも届かない。
+     */
+    @Test
+    fun supportRoiAvoidsTheBottomBandAndTypeCircle() {
+        val card = PixelRect(392, 1414, 288, 162) // S6 の実測矩形
+        val roi = supportRoiFor(card)!!
+        // 虹帯（下部35%＝y 0.65 以降）
+        val rainbow = PixelRect(
+            x = card.x,
+            y = card.y + (0.65 * card.height).toInt(),
+            width = card.width,
+            height = card.height - (0.65 * card.height).toInt(),
+        )
+        assertTrue("ROI が虹帯に触れる", !intersects(roi, rainbow))
+        // タイプ円（中心 0.915,0.765、半径 0.075W）
+        val radius = (0.075 * card.width).toInt()
+        val circle = PixelRect(
+            x = card.x + (0.915 * card.width).toInt() - radius,
+            y = card.y + (0.765 * card.height).toInt() - radius,
+            width = radius * 2,
+            height = radius * 2,
+        )
+        assertTrue("ROI がタイプ円に触れる", !intersects(roi, circle))
+    }
+
+    /**
+     * S6 のレンタル札は ROI の外に**収まっていない**（実測の記録）。
+     *
+     * 設計案は「札は ROI の外」と書いたが、実測では札（カード内 x 0.42..1.0、
+     * y 0.0..0.28）と ROI（x 0.10..0.90、y 0.02..0.60）が重なる。
+     * 実画像でも S6 の ROI の約3割が札の鮮ピンクだった（層3e）。
+     * 札の有無は [DeckRecognizer.rentalFraction] で枠の属性として残す。
+     * このテストは重なりを固定し、黙って「避けた」ことにするのを防ぐ。
+     */
+    @Test
+    fun rentalTagOverlapsTheSupportRoiOnS6() {
+        val card = PixelRect(392, 1414, 288, 162) // S6 の実測矩形
+        val roi = supportRoiFor(card)!!
+        val tag = rentalBandFor(card)!!
+        assertTrue("前提が崩れた: 札の帯と ROI が重ならない", intersects(roi, tag))
+    }
+
+    /** メモリー ROI（スキル3連）がカードの下部に収まり、中央の箔と重ならない。 */
+    @Test
+    fun memoryRoiStaysInTheSkillStrip() {
+        val card = PixelRect(763, 1049, 227, 128) // M1 の実測矩形
+        val roi = memoryRoiFor(card)!!
+        // ROI は y 0.80..0.97。中央（y 0.5 未満）には届かない
+        assertTrue("ROI がカード中央に届く", roi.y >= card.y + (0.5 * card.height).toInt())
+        // 左上のレアリティ紋（x 0.06..0.38、y 0.07..0.36）とも重ならない
+        val emblem = PixelRect(
+            x = card.x + (0.06 * card.width).toInt(),
+            y = card.y + (0.07 * card.height).toInt(),
+            width = (0.32 * card.width).toInt(),
+            height = (0.29 * card.height).toInt(),
+        )
+        assertTrue("ROI がレアリティ紋に触れる", !intersects(roi, emblem))
     }
 }
