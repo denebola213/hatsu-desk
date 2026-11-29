@@ -79,7 +79,30 @@ object RankingOcr {
             .find(norm)
             ?: return null
         val digits = anchor.groups[1]!!.value
-            .filter { it.isDigit() }
+            // 改行・空白・区切りを残したまま、最後の数値片を取る。
+            // 区切りとして扱うのは「別の語の数字と、崩れた小数点を分ける」ため。
+            // ここで空白を落とすと `S4\n26,547` が `426,547` に繋がり、
+            // `26 547pt` は 6桁として捨てられてしまう（どちらも実測である）。
+        // 直前の語の数字を拾わないようにする（実測: グレード `S4` と評価点が同じ行に
+        // 入ると `[4 26,547]` に当たる）。`26,547pt` は1片、`26.342pt` も1片、
+        // `S4 26,547pt` は2片になるので、最後の片だけを本体とみなす。
+        .let { raw ->
+            val pieces = Regex("""\d+""").findAll(raw).map { it.value }.toList()
+            when {
+                pieces.isEmpty() -> ""
+                pieces.size == 1 -> pieces[0]
+                // 2片以上あるときは、後ろから繋いで 5桁を超えない最大の片を取る
+                else -> {
+                    var tail = pieces.last()
+                    var i = pieces.size - 2
+                    while (i >= 0 && (pieces[i] + tail).length <= 5) {
+                        tail = pieces[i] + tail
+                        i--
+                    }
+                    tail
+                }
+            }
+        }
         val fixed = when {
             digits.length == 5 -> digits
             // 6桁は null（不明）で返す。このゲームの評価点は S5 帯の上限でも

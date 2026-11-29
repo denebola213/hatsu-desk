@@ -39,6 +39,9 @@ data class RowBand(
  * - [autoDetect]: true なら実行時に画像から行帯を決める（設計 §6.1）。[rows] は
  *   その手掛かり（ピッチ・高さ・左右端）と、検出に失敗したときの逃げ道に使う。
  *   false にすると [rows] をそのまま使う。
+ * - [gradeBand]: 評価グレードのアイコンの帯（x・幅は画像比）。行の高さに対する
+ *   割合で縦位置を持つので、行帯を検出で決めてもアイコンの位置が付いてくる。
+ *   null なら「アイコンを読まない」（グレードは不明のまま）。
  *
  * **APK には焼き込まない。** アプリが既定値を持ち、無ければ書く。
  * この JSON を書き換えると読み取り位置が変わる。
@@ -51,6 +54,27 @@ data class RegionTemplate(
     val referenceWidth: Int = 1080,
     val referenceHeight: Int = 2410,
     val autoDetect: Boolean = true,
+    val gradeBand: GradeBand? = null,
+)
+
+/**
+ * グレードのアイコンの帯。
+ *
+ * [x] と [width] は画像の幅に対する比。[top] は**行帯の上端から**の、
+ * 行の高さに対する比（[height] も同じ単位）。行の位置が検出でずれても、
+ * アイコンは行に対して同じ位置にあるという前提をここに置く。
+ *
+ * 実測の 1080×2410 では、グレードのアイコンは評価点の左（順位の右）にあり、
+ * 評価点の文字（高さ約 45px）と同じ高さに収まっている。既定値はその中心を
+ * 覆う小さな箱で、アイコンの絵柄の差だけを見る（余白を入れすぎると行の地の
+ * 色や名前の一部が混ざり、照合が鈍る）。
+ */
+@Serializable
+data class GradeBand(
+    val x: Double,
+    val top: Double,
+    val width: Double,
+    val height: Double,
 )
 
 /** Bitmap に依存しない画素矩形。切り出し位置の計算は JVM テストで確かめる。 */
@@ -88,7 +112,40 @@ fun defaultTemplate(): RegionTemplate {
     val height = REFERENCE_ROW_HEIGHT / REFERENCE_HEIGHT
     val tops = intArrayOf(1153, 1375, 1591, 1807, 2022, 2238)
     val rows = tops.map { top -> RowBand(x = x, y = top / REFERENCE_HEIGHT, width = width, height = height) }
-    return RegionTemplate(screen = "A", firstRank = 1, rows = rows)
+    return RegionTemplate(
+        screen = "A",
+        firstRank = 1,
+        rows = rows,
+        // 評価点の帯のすぐ左にグレードのアイコンがある、という想定の初期値。
+        // 行の高さ × 0.9 の正方形を、行の上端から 5% 下に置く。
+        // 実機でアイコンを含むキャプチャが撮れたら、この値を測り直す。
+        gradeBand = GradeBand(
+            x = 470.0 / REFERENCE_WIDTH,
+            top = 0.05,
+            width = 72.0 / REFERENCE_WIDTH,
+            height = (REFERENCE_ROW_HEIGHT * 0.9) / REFERENCE_ROW_HEIGHT,
+        ),
+    )
+}
+
+/**
+ * グレードのアイコンの帯を、1行ぶんの画素矩形にする。
+ *
+ * [row] は検出済み（または `regions.json` の）行帯の画素矩形。縦位置を**行に対する
+ * 割合**で持っているので、行が検出で動いてもアイコンが付いてくる。
+ * 有効な [GradeBand] が無ければ null（グレードは読まない）。
+ */
+fun gradeRectFor(template: RegionTemplate, row: PixelRect, imageWidth: Int): PixelRect? {
+    val band = template.gradeBand ?: return null
+    if (imageWidth <= 0 || row.width <= 0 || row.height <= 0) return null
+    val x = (band.x * imageWidth).toInt().coerceIn(0, imageWidth - 1)
+    val right = ((band.x + band.width) * imageWidth).toInt().coerceIn(x + 1, imageWidth)
+    val top = (row.y + band.top * row.height).toInt().coerceIn(0, row.y + row.height - 1)
+    val bottom = (row.y + (band.top + band.height) * row.height)
+        .toInt()
+        .coerceIn(top + 1, row.y + row.height)
+    if (right - x < 8 || bottom - top < 8) return null
+    return PixelRect(x = x, y = top, width = right - x, height = bottom - top)
 }
 
 /**

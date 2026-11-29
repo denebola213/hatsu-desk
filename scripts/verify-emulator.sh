@@ -105,7 +105,10 @@ fi
 echo "== ビルド（abi=$ABIS）"
 bash "$PROJ/scripts/abuild.sh" :app:assembleDebug :app:assembleDebugAndroidTest "-Phatsu.abis=$ABIS"
 
+# コンテナのスクリプトはイメージに焼き込まれている。作業ツリーの版で上書きして、
+# 編集がビルドし直しなしで効くようにする（焼き込まれた版と取り違える事故を防ぐ）。
 CMD=(podman run --rm --device /dev/kvm -e "API=$API"
+     -v "$RHOME/$REMOTE_DIR/container/emulator/run-layer3e.sh:/run-layer3e.sh:ro,Z"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/debug/app-debug.apk:/work/app-debug.apk:Z"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk:/work/app-debug-androidTest.apk:Z"
      -v "$REMOTE_FIXTURE:/work/headless.png:ro,Z"

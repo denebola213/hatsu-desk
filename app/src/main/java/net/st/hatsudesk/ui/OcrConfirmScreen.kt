@@ -40,7 +40,10 @@ import net.st.hatsudesk.data.RunRepository
 import net.st.hatsudesk.ocr.LoadedTemplate
 import net.st.hatsudesk.ocr.OcrConfirmRow
 import net.st.hatsudesk.ocr.PointEdit
+import net.st.hatsudesk.core.parse.RankingOcr
+import net.st.hatsudesk.ocr.GradeEdit
 import net.st.hatsudesk.ocr.TesseractOcr
+import net.st.hatsudesk.ocr.resolveGrade
 import net.st.hatsudesk.ocr.applyEdits
 import net.st.hatsudesk.ocr.loadOrCreate
 import net.st.hatsudesk.ocr.resolvePoint
@@ -112,7 +115,7 @@ fun OcrConfirmScreen(
                     TesseractOcr.read(assets, filesDir, image, current)
                 }
                 readInfo = result
-                rows = toConfirmRows(result.template.firstRank, result.texts)
+                rows = toConfirmRows(result.template.firstRank, result)
                 hasRead = true
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -219,6 +222,9 @@ fun OcrConfirmScreen(
                         onEdit = { edited ->
                             rows = rows.toMutableList().also { it[index] = row.copy(editedPoint = edited) }
                         },
+                        onGradeEdit = { edited ->
+                            rows = rows.toMutableList().also { it[index] = row.copy(editedGrade = edited) }
+                        },
                     )
                     if (index < rows.lastIndex) HorizontalDivider()
                 }
@@ -277,9 +283,10 @@ private fun CapturePicker(captures: List<CaptureFile>, selectedName: String?, on
 }
 
 @Composable
-private fun OcrRowEditor(row: OcrConfirmRow, onEdit: (String) -> Unit) {
+private fun OcrRowEditor(row: OcrConfirmRow, onEdit: (String) -> Unit, onGradeEdit: (String) -> Unit) {
     val known = row.evalPoint != null
     val invalid = resolvePoint(row.editedPoint) is PointEdit.Invalid
+    val gradeInvalid = resolveGrade(row.editedGrade) is GradeEdit.Invalid
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -292,7 +299,6 @@ private fun OcrRowEditor(row: OcrConfirmRow, onEdit: (String) -> Unit) {
                 style = MaterialTheme.typography.labelMedium,
             )
         }
-        row.grade?.let { Text("グレード $it", style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(
             value = row.editedPoint,
@@ -305,6 +311,22 @@ private fun OcrRowEditor(row: OcrConfirmRow, onEdit: (String) -> Unit) {
                 null
             },
             modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = row.editedGrade,
+            onValueChange = onGradeEdit,
+            label = { Text("グレード") },
+            isError = gradeInvalid,
+            supportingText = {
+                Text(
+                    when {
+                        gradeInvalid -> "候補は ${RankingOcr.GRADES.joinToString(" / ")} です（空欄は不明）"
+                        row.gradeCandidates.isEmpty() && row.grade == null -> "アイコンから読めませんでした"
+                        else -> "読めた候補: ${row.gradeCandidates.joinToString(" / ")}"
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
         if (row.ocrText.isNotBlank()) {
             Text("原文: ${row.ocrText.trim()}", style = MaterialTheme.typography.bodySmall)
