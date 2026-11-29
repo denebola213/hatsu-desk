@@ -1,0 +1,49 @@
+# 層3e（エミュレータ）用のイメージ。ビルドイメージとは分ける（ADR 0016）。
+#
+#   podman build -t localhost/android-emulator:api37-x86_64 container/emulator/
+#   podman run --rm --device /dev/kvm -v <apk>:/work/app-debug.apk ...
+#
+# 端末の代わりに Android を起動して instrumentation を回す。ホストには
+# /dev/kvm が要る（無ければ verify-emulator.sh がスキップする）。
+FROM debian:bookworm-slim
+ENV DEBIAN_FRONTEND=noninteractive
+
+# -no-window でもエミュレータは X と音声のライブラリを読み込む。
+# libxkbfile1 が無いと qemu が起動時に落ちる（実測）。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip openjdk-17-jre-headless \
+      libx11-6 libxcomposite1 libxcursor1 libxi6 libxtst6 libxrandr2 \
+      libxkbfile1 libnss3 libpulse0 libgl1 libasound2 libgbm1 procps \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/emulator:$PATH
+
+# cmdline-tools は版と SHA-1 を固定する（ビルドイメージと同じ zip）
+RUN mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools" \
+ && curl -fsSL -o /tmp/clt.zip \
+      https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip \
+ && echo "e025545c62a8e64c7559119566a569fb1dec5f60  /tmp/clt.zip" | sha1sum -c - \
+ && unzip -q /tmp/clt.zip -d "$ANDROID_SDK_ROOT/cmdline-tools" \
+ && mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest" \
+ && rm -f /tmp/clt.zip
+
+# API 37 は既定、API 26 は minSdk の下限（0016 の決定6）。API 26 は 3.2GB あるので、
+# 要らなければ --build-arg API26=0 で落とせる（そのぶんイメージが軽くなる）。
+# システムイメージは Google 公式の SDK から取る（第三者のイメージは使わない）。
+# API 37 は CI 用の軽量イメージ（aosp_atd）を使う。google_apis は 5.3GB、atd は 2.5GB で、
+# ヘッドレスに必要なものは atd に揃っている（実測: 起動 12 秒、instrumentation が通る）。
+ARG API26=1
+RUN yes | sdkmanager --licenses > /dev/null \
+ && sdkmanager --install \
+      "platform-tools" \
+      "emulator" \
+      "system-images;android-37.0;aosp_atd;x86_64" \
+ && if [ "$API26" = "1" ]; then \
+      sdkmanager --install "system-images;android-26;default;x86_64"; \
+    fi
+
+COPY run-layer3e.sh /run-layer3e.sh
+RUN chmod 755 /run-layer3e.sh
+ENTRYPOINT ["/run-layer3e.sh"]

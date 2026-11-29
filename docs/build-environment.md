@@ -209,10 +209,11 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 | 項目 | 値 |
 | --- | --- |
 | イメージ | `localhost/android-emulator:api37-x86_64`（`--rm`、ビルドイメージとは別タグ） |
-| 中身 | cmdline-tools、platform-tools、emulator、システムイメージ `system-images;android-37;google_apis;x86_64` |
+| 中身 | cmdline-tools、platform-tools、emulator、システムイメージ `system-images;android-37.0;aosp_atd;x86_64` と `android-26;default;x86_64` |
+| 大きさ | 8.04GB（API 26 を落とすと 3.2GB 減る。`--build-arg API26=0`） |
 | API | 26 と 37。26 は minSdk の下限で、これまで実機1台では確かめられなかった |
 | 前提 | ビルドホストに `/dev/kvm`（rootless podman では `--device /dev/kvm` で通す） |
-| 起動 | `-no-window -gpu swiftshader_indirect -no-snapshot -no-audio`。既定は 30〜60 秒（未測定） |
+| 起動 | `-no-window -gpu off -no-snapshot -no-audio`。実測 13秒（API 37）/ 10秒（API 26）。`swiftshader_indirect` はこの構成でセグフォルトする |
 | 接続 | コンテナ内の `adb` が `emulator-5554` を見る。ホストの adb は使わない |
 
 **x86_64 の `.so` は近似である。** Tesseract4Android 4.9.0 の AAR は `arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64` を同梱しており、エミュレータで動くのは x86_64。実機の arm64 とは別バイナリなので、**層3e が緑でも arm64 が正しいことは保証しない**。層3e が見るのは Android 実行環境での統合（tessdata の展開、JNI のロード、保存経路）と API 水準の差。ABI そのものは層3r で見る。
@@ -238,8 +239,11 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 | `INTERNET` 権限 | 無し |
 | 層2（`verify-image-ocr.sh`） | 合成フィクスチャ6行すべて一致。期待値を1行わざと外すと **exit 1** |
 | 同期 | リポジトリ 16MB 程度。rsync で1秒未満 |
+| 層3e（`verify-emulator.sh`） | 通しで 23秒。API 37 と 26 で `OK (4 tests)`、画像つきで6行すべて一致 |
+| 層3e の APK | 22,337,355 → 30,353,430 bytes（+7.6MiB、x86_64 を足した検証用） |
+| エミュレータのイメージ | 8.04GB、ビルド 2分15秒 |
 
-層2の画像はリポジトリに置いていない（ゲーム画像を再配布しない）。実走したのは、行帯の位置に数字を描いた合成画像で、切り出しと OCR の経路が端末なしで通ることの確認。**実画面での精度は層3（実機）で見る。**
+層2の画像はリポジトリに置いていない（ゲーム画像を再配布しない）。実走したのは、行帯の位置に数字を描いた合成画像で、切り出しと OCR の経路が端末なしで通ることの確認。**実画面での精度は層3r（実機）で見る。**
 
 2026-11-28 / 署名鍵の共有（Issue #17）を入れた状態で `clean assembleDebug` を 2 回。署名証明書 `SHA-256` は 2 回とも `a1f13856cc97ec86ed9c51b3f0a3bffbe2708a335a93f6153b4d27c8dd6c3833`、APK の `sha256sum` も一致した。鍵の mtime とハッシュは 2 回目で変わらず（＝作り直されていない）。修正前の `abuild.sh` で同じことをすると 2 回で別の指紋（`1689b10a…` / `8d169554…`）になった。
 

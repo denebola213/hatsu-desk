@@ -4,6 +4,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// 検証用の ABI。製品も debug も arm64-v8a だけを積む（ADR 0013）。
+// 層3e（エミュレータ）は x86_64 を要るので、そのときだけ
+// `-Phatsu.abis=arm64-v8a,x86_64` で広げる。製品の ABI 構成は変えない（ADR 0016）。
+val hatsuAbis: List<String> = (project.findProperty("hatsu.abis") as String?)
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+    ?.takeIf { it.isNotEmpty() }
+    ?: listOf("arm64-v8a")
+
 android {
     namespace = "net.st.hatsudesk"
     compileSdk = 37
@@ -26,10 +34,11 @@ android {
         buildConfigField("String", "COMPILE_SDK", "\"$compileSdk.${compileSdkMinor ?: 0}\"")
         buildConfigField("String", "BUILD_TOOLS_PIN", "\"$buildToolsVersion\"")
         buildConfigField("String", "TARGET_SDK", "\"$targetSdk\"")
-        // Tesseract の .so は arm64-v8a だけを同梱する（ADR 0013 の実測で増分が最小）。
-        // debug も同じ。実機（arm64）でしか動かさない前提で、APK を膨らませない。
+        // Tesseract の .so は既定で arm64-v8a だけを同梱する（ADR 0013 の実測で増分が最小）。
+        // 実機（arm64）でしか動かさない前提で、APK を膨らませない。
+        // 層3e の検証時だけ hatsu.abis で x86_64 を足す。
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += hatsuAbis
         }
 
         // 実機の計測用。UI を触らないテストだけを置く（ロック解除が要らない検証）。
