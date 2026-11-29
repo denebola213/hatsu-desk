@@ -15,6 +15,9 @@ set -euo pipefail
 
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ABUILD="$PROJ/scripts/abuild.sh"
+# ガードは local モードの機能。既定はリモートホストなので、ここで手元実行に固定する
+# （固定しないと rsync して 0 で返り、ガードを一度も通らない）。
+export ABUILD_HOST=local
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

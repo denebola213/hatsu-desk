@@ -6,7 +6,7 @@
 # 重複判定だけで、Activity も入力イベントも要らないから。
 # MediaProjection の同意と新しい画面の取得だけは人間が要る（それは層4）。
 #
-# 使い方（ビルドホスト上で）:
+# 使い方（adb のある開発機で）:
 #   bash scripts/verify-device.sh                 # 置かれている画像で読み取りを検査
 #   bash scripts/verify-device.sh /tmp/new.png    # 画像を置いてから検査
 #
@@ -17,20 +17,11 @@ set -euo pipefail
 
 DEVICE="${DEVICE:-${ANDROID_SERIAL:-}}"
 if [[ -z "$DEVICE" ]]; then
-  # 既定値に LAN のアドレスを書かない（リポジトリに残さない）。
-  # 接続済みの端末が1台だけならそれを使い、複数なら DEVICE / ANDROID_SERIAL を要求する。
-  # 同じ端末が USB と無線の2経路で見えることがあるので、その場合も明示を求める。
-  mapfile -t CONNECTED < <(adb devices | awk 'NR>1 && $2=="device" {print $1}')
-  if [[ ${#CONNECTED[@]} -eq 0 ]]; then
-    echo "✗ device が無い。adb connect するか DEVICE=<addr> を渡す" >&2
-    exit 2
-  fi
-  if [[ ${#CONNECTED[@]} -gt 1 ]]; then
-    echo "✗ device が複数ある: ${CONNECTED[*]}" >&2
-    echo "  DEVICE=<addr> か ANDROID_SERIAL=<addr> で指定する（同じ端末が USB と無線で二重に見えることがある）" >&2
-    exit 2
-  fi
-  DEVICE="${CONNECTED[0]}"
+  # 層3 は端末が要る唯一の自動層なので、既定では走らせない（ADR 0015）。
+  # 繋がっている端末を勝手に占有しない。既定値に LAN のアドレスも書かない。
+  echo "✗ 層3 は端末を明示したときだけ動く: DEVICE=<addr> か ANDROID_SERIAL=<addr> を渡す" >&2
+  echo "  接続済み: $(adb devices | awk 'NR>1 && $2=="device" {print $1}' | tr '\n' ' ')" >&2
+  exit 2
 fi
 echo "device=$DEVICE"
 ADB=(adb -s "$DEVICE")
