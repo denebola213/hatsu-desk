@@ -10,7 +10,7 @@
 
 ## ビルド
 
-ビルド環境はコンテナ。SSH で届くホストの rootless podman で動かし、都度起動する（常駐させない）。既定のホストは fcos で、`ABUILD_HOST` で差し替えられる（ADR 0014）。同期・実行・回収はスクリプトが行う。
+ビルド環境はコンテナ。SSH で届くビルドホストの rootless podman で動かし、都度起動する（常駐させない）。既定のホストは fcos で、`ABUILD_HOST` で差し替えられる（ADR 0014）。同期・実行・回収はスクリプトが行う。
 
 Hermes 自身はコンテナの中で動いており、その内側に入れ子で podman を置くことはできない。実測で、コンテナの権限に `CAP_SYS_ADMIN` が無く、`/dev/fuse` も無いため、`unshare` で user namespace は作れても `mount /proc` が `Permission denied` になる。runc/crun はそこを必要とするので、podman を入れてもコンテナは起動しない。よって 1 段目のホストに置く。
 
