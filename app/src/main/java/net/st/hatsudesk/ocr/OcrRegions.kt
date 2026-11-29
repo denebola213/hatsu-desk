@@ -60,11 +60,14 @@ fun regionsFile(filesDir: File): File = File(filesDir, REGIONS_FILE_NAME)
  * 読みがずれたら JSON の数値を直接直す（APK の作り直しは要らない）。
  */
 fun defaultTemplate(): RegionTemplate {
-    val x = 0.05
-    val width = 0.90
-    val height = 0.085
-    // 1行目の上端 0.30、行間 0.105。6行目の下端は 0.30 + 5*0.105 + 0.085 = 0.91。
-    val rows = List(6) { index -> RowBand(x = x, y = 0.30 + index * 0.105, width = width, height = height) }
+    // 実機（1080×2410 の実キャプチャ、20261129-112919-468.png）で測った値。
+    // 評価点の文字列だけを含む帯にしてある（行全体を切るとアイコンや名前が混ざり、
+    // 読み取りが崩れる）。文字の上端は 1161 から 216px 間隔、高さは約 62px。
+    val x = 548.0 / 1080
+    val width = 264.0 / 1080
+    val height = 62.0 / 2410
+    val tops = intArrayOf(1153, 1375, 1591, 1807, 2022, 2238)
+    val rows = tops.map { top -> RowBand(x = x, y = top / 2410.0, width = width, height = height) }
     return RegionTemplate(screen = "A", firstRank = 1, rows = rows)
 }
 

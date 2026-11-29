@@ -20,6 +20,13 @@ import java.io.IOException
 object TesseractOcr {
 
     /**
+     * 評価点の行に現れる文字だけ。丸数字（①〜⑨・⓪）と区切り、`pt`。
+     * 実測でこの絞り込みが効く（[readRowsWithPath] のコメント参照）。
+     */
+    internal const val EVAL_POINT_CHARS =
+        "①②③④⑤⑥⑦⑧⑨⓪⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳0123456789,Ppt:"
+
+    /**
      * @param filesDir 学習データの展開先（[TesseractDataSetup.ensureInstalled] が作る）。
      * @param image 読み取るキャプチャ PNG。
      * @param template 行帯の定義（[loadOrCreate] の出力）。
@@ -46,6 +53,10 @@ object TesseractOcr {
                 // 行帯はランキングの1行＝1テキスト行なので、行単位で読む。
                 // ずれて2行入った帯はここでは救わない（regions.json を直す）。
                 api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+                // 評価点の行に現れる文字だけを候補にする。実測（同じ実画像の6行）で
+                // 候補を絞ると 3/6 → 6/6 に改善した。絞らないと「⑥」が「3」や「う」、
+                // 「⓪」が「0」や「。」に化ける。
+                api.setVariable("tessedit_char_whitelist", EVAL_POINT_CHARS)
                 return template.rows.map { band ->
                     val rect = toPixelRect(band, source.width, source.height)
                         ?: return@map ""
