@@ -109,7 +109,7 @@ ssh <ビルドホスト> \
 - **実ゲーム画面での行帯の自動検出**（縦横比の違う実画面 `ranking.png` は、M2-1 の前提＝評価点列が検出帯に収まる、を満たさない別画面だった。今は `autoDetected=false` を記録する形で緑を保ち、正しい fixture が来たら6行の期待値に戻す。テストの `assertFalse` が戻し忘れを知らせる）
 - **2ページ目以降の読み取り UI**（`regions.json` の `firstRank` を書き換えれば読めるが画面から触れない）
 - ~~評価グレードは読んでない~~ → **読む（M2-2）**。ただし辞書が未整備なので、実ゲームのアイコンで当たるかは未検証（ADR 0018）
-- **グレードの辞書（テンプレート）が無い**。実キャプチャから切り出して `filesDir` に貯める手段はあるが、正解ラベル付きの実画像が要る。**辞書を作る前に `GradeDictionary.kt:58`/`:132` の負の hash バグを直すこと**（§9-1）
+- **グレードの辞書（テンプレート）が無い**。実キャプチャから切り出して `filesDir` に貯める手段はあるが、正解ラベル付きの実画像が要る（負の hash の書式バグは #42 で修正済み）
 - **`seesaawiki` の対応表（どの枠がどのカードか）が未作成**。正解ラベルの出所は決まっている（[サポートカード一覧](https://seesaawiki.jp/gakumasu/d/%a5%b5%a5%dd%a1%bc%a5%c8%a5%ab%a1%bc%a5%c9%b0%ec%cd%f7)、管理ID `SP_SSR_xxxx`）が、実画面との突き合わせは人手でまだやっていない。**カード名・画像はリポジトリに入れない**
 - **画面B の実画面は 1080×2340 の1枚だけ**（別端末・別解像度では未検証）。合計（`+90`）の帯は未実測の仮置き
 - **編成の辞書に実カードが入っていない**。同じカードのペアが実画面に無く、`acceptWithin`（近いはずの側）は未測定。辞書を整備するときに必ず測り直す（ADR 0009）
@@ -135,7 +135,7 @@ ssh <ビルドホスト> \
 | `app/.../ocr/OcrRegions.kt` | 画面A: `regions.json` の読み書きと既定値、`bandHintFor`、`gradeBand`。画面B: `ScreenTemplate` / `ScreenRead` / `defaultScreenTemplate()` / `readScreenB()` |
 | `app/src/androidTest/.../ScreenBTest.kt` | 実画像での画面B（Vo/Da/Vi/体力）。1080×2340 のランキング画面で自動検出も見る |
 | `app/src/androidTest/.../ScreenBDeckTest.kt` | 実画像から10枠を切り出し、寸法・非空白・ROI のハッシュ・カード間距離・空枠の `UNDETERMINED` を検査 |
-| `app/.../ocr/GradeDictionary.kt` / `GradeRecognizer.kt` | グレード辞書（端末内 JSON）と、Bitmap ↔ 特徴の橋渡し・判定。ADR 0018。**`:58`/`:132` に負の hash の書式バグあり（未修正）** |
+| `app/.../ocr/GradeDictionary.kt` | グレード／編成の辞書（端末内 JSON）、`feature()`、判定。ADR 0018 / 0020。hash は `Long.toUnsignedString` で書く（#42 で修正済み、`GradeDictionaryTest.negativeHashSurvivesTheDictionaryRoundTrip` が固定） |
 | `app/.../ocr/DeckDictionary.kt` | 編成の辞書（端末内 JSON）と判定 `DeckRecognizer`（同じファイル内の object）。`MATCHED` / `UNREGISTERED` / `UNDETERMINED`、`isBlank`・`rentalOf`・`undeterminedSlotsLine`。ADR 0020 |
 | `app/.../ocr/OcrRegions.kt`（続き） | 画面B の `supports`（6）・`memories`（4）の矩形と ROI 比率（`SUPPORT_ROI` / `MEMORY_ROI` / `SUPPORT_LEVEL_BAND`） |
 | `app/.../ocr/OcrEdits.kt` | 確認画面の行モデル。評価点とグレードの編集・検証（語彙外は保存しない） |
@@ -165,7 +165,7 @@ ssh <ビルドホスト> \
 
 ### 辞書を埋めるときにやること（順序を守る）
 
-1. **`GradeDictionary.kt:58` と `:132` の負の hash バグを先に直す。** `hash.toString(16)` は負の値を `-1a2b...` と書き、読み側の `parseUnsignedLong` が `NumberFormatException` で落ちる。`:app` 側（`DeckDictionary`）は直っているが、グレード側は未修正。**辞書を作る前に直さないと、負の hash を持つカードを登録した瞬間に落ちる**（実データで S3 の ROI が負だった）
+1. **辞書を作る（最後に回している作業）。** 負の hash の書式バグは #42（`ced6a05`）で修正済み・テストで固定済みなので、直す作業は残っていない。`hash` は `Long.toUnsignedString(hash, 16)` で書き、読む側は `parseUnsignedLong`。実データで S3 の ROI が負の hash になることはあるが、往復は壊れない
 2. **`acceptWithin`（近いはずの側）を測る。** 今の根拠は「別カード同士が 13 bit 以上離れる」の片側だけ。同じカードのペアが実画面に1組も無いため、近い側は未測定。**同じカードを2回撮る**（別のプロデュース履歴、レンタル版と通常版など）か、`seesaawiki` のサムネイルと実画面を突き合わせて測る
 3. **正解ラベルを人手で付ける。** `seesaawiki` の[サポートカード一覧](https://seesaawiki.jp/gakumasu/d/%a5%b5%a5%dd%a1%bc%a5%c8%a5%ab%a1%bc%a5%c9%b0%ec%cd%f7)に**カード名・管理ID（`SP_SSR_0119` 形式）・サムネイル**が並んでいる。実画面の各枠を目で見て対応を決め、**管理ID で辞書に登録する**。カード名をリポジトリに入れない（辞書は `filesDir`）
 4. **メモリーの ROI を作り直す。** 今の ROI（下段のスキル3連）は**カードを特定できない**（別カードの M1/M2/M3 が距離1〜3で、スキル構成を見ているだけ）。カード特定には別の範囲（イラスト中央など）が要る
