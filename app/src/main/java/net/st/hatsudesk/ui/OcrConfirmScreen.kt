@@ -1,0 +1,321 @@
+package net.st.hatsudesk.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.st.hatsudesk.core.aggregate.RunIngest
+import net.st.hatsudesk.core.model.RunDocument
+import net.st.hatsudesk.core.store.CaptureFile
+import net.st.hatsudesk.core.store.CaptureStore
+import net.st.hatsudesk.data.RunRepository
+import net.st.hatsudesk.ocr.LoadedTemplate
+import net.st.hatsudesk.ocr.OcrConfirmRow
+import net.st.hatsudesk.ocr.PointEdit
+import net.st.hatsudesk.ocr.TesseractOcr
+import net.st.hatsudesk.ocr.applyEdits
+import net.st.hatsudesk.ocr.loadOrCreate
+import net.st.hatsudesk.ocr.resolvePoint
+import net.st.hatsudesk.ocr.toConfirmRows
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/**
+ * 読み取りの確認画面。投影タブは変えず、ここから入る（設計 §4 は不変）。
+ *
+ * 流れ: 直近のキャプチャ PNG（または指定の1枚）→ `regions.json` の行帯で切り出し →
+ * 行ごとに Tesseract → [確認・修正][OcrConfirmRow] → [RunIngest] で保存。
+ *
+ * - 抽出した行を並べ、評価点は直せる。読めた行は「読めた」、読めなかった行は「不明」。
+ * - 直さずに保存もできる（編集欄の初期値は読めた値）。
+ * - 保存・重複・不明の件数を出す。
+ */
+@Composable
+fun OcrConfirmScreen(
+    repository: RunRepository,
+    filesDir: File,
+    onBack: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var captures by remember { mutableStateOf<List<CaptureFile>>(emptyList()) }
+    var capturesFailed by remember { mutableStateOf(false) }
+    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var template by remember { mutableStateOf<LoadedTemplate?>(null) }
+
+    var reading by remember { mutableStateOf(false) }
+    var readFailure by remember { mutableStateOf<String?>(null) }
+    var rows by remember { mutableStateOf<List<OcrConfirmRow>>(emptyList()) }
+    var hasRead by remember { mutableStateOf(false) }
+
+    var rankingId by rememberSaveable { mutableStateOf("") }
+    var editInvalid by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailure by remember { mutableStateOf<String?>(null) }
+    var saveResult by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        captures = runCatching { CaptureStore(filesDir.toPath()).list() }.getOrElse {
+            capturesFailed = true
+            emptyList()
+        }
+        if (selectedName == null) selectedName = captures.lastOrNull()?.name
+        template = runCatching {
+            withContext(Dispatchers.IO) { loadOrCreate(filesDir) }
+        }.getOrNull()
+    }
+
+    fun startReading() {
+        val current = template?.template ?: return
+        val name = selectedName ?: return
+        scope.launch {
+            reading = true
+            readFailure = null
+            saveResult = null
+            try {
+                val assets = context.assets
+                val image = File(File(filesDir, "captures"), name)
+                val texts = withContext(Dispatchers.Default) {
+                    TesseractOcr.readRows(assets, filesDir, image, current)
+                }
+                rows = toConfirmRows(current.firstRank, texts)
+                hasRead = true
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                readFailure = describeFailure(error)
+            } finally {
+                reading = false
+            }
+        }
+    }
+
+    fun save() {
+        val edited = applyEdits(rows)
+        if (edited == null) {
+            editInvalid = true
+            saveFailure = null
+            return
+        }
+        editInvalid = false
+        scope.launch {
+            saving = true
+            saveFailure = null
+            try {
+                val existing = withContext(Dispatchers.IO) { repository.loadAllRuns() }
+                val result = RunIngest.collect(
+                    rankingId = rankingId.trim(),
+                    sessionId = newOcrSessionId(),
+                    rows = edited,
+                    existing = existing,
+                )
+                withContext(Dispatchers.IO) {
+                    result.runs.forEach { run -> repository.save(RunDocument(run = run)) }
+                }
+                saveResult = "保存${result.runs.size}件・重複${result.skippedDuplicate}件・不明${result.skippedUnknown}件"
+                onSaved()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                saveFailure = describeFailure(error)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    ScreenFrame(title = "読取", onBack = onBack) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+        ) {
+            Text(
+                "キャプチャからランキングを読み取ります。保存する前に、評価点は直せます。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            if (capturesFailed) {
+                Text("キャプチャの一覧を読めませんでした", style = MaterialTheme.typography.titleSmall)
+            } else if (captures.isEmpty()) {
+                Text("キャプチャがありません。投影タブで1枚保存してください。")
+            } else {
+                CapturePicker(
+                    captures = captures,
+                    selectedName = selectedName,
+                    onSelect = { selectedName = it },
+                )
+            }
+
+            template?.let { loaded ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (loaded.fromDefaults) {
+                        "読み取り位置は既定値です（files/regions.json を直すと変わります）"
+                    } else {
+                        "読み取り位置は files/regions.json（先頭${loaded.template.firstRank}位・${loaded.template.rows.size}行）"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = ::startReading,
+                enabled = !reading && selectedName != null && template != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (reading) "読み取り中" else "この画像を読み取る") }
+
+            readFailure?.let { message ->
+                Spacer(Modifier.height(8.dp))
+                Text("読み取りに失敗しました", style = MaterialTheme.typography.titleSmall)
+                Text(message, style = MaterialTheme.typography.bodySmall)
+            }
+
+            if (hasRead) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                SectionTitle("確認")
+                Text(
+                    "評価点が読めなかった行は「不明」。埋めれば保存できます。空欄のままは不明として数えます。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                rows.forEachIndexed { index, row ->
+                    OcrRowEditor(
+                        row = row,
+                        onEdit = { edited ->
+                            rows = rows.toMutableList().also { it[index] = row.copy(editedPoint = edited) }
+                        },
+                    )
+                    if (index < rows.lastIndex) HorizontalDivider()
+                }
+
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = rankingId,
+                    onValueChange = { rankingId = it },
+                    label = { Text("ランキング") },
+                    supportingText = { Text("公演・シーズン・難易度などをまとめた識別子") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (editInvalid) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "評価点に数字でない文字があります。直してから保存してください。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                saveFailure?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text("保存に失敗しました", style = MaterialTheme.typography.titleSmall)
+                    Text(message, style = MaterialTheme.typography.bodySmall)
+                }
+                saveResult?.let { result ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(result, style = MaterialTheme.typography.titleSmall)
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    Button(enabled = !saving && !reading, onClick = ::save) {
+                        Text(if (saving) "保存中" else "保存")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = onBack, enabled = !saving) { Text("やめる") }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapturePicker(captures: List<CaptureFile>, selectedName: String?, onSelect: (String) -> Unit) {
+    Text("画像（新しい順）", style = MaterialTheme.typography.labelMedium)
+    Spacer(Modifier.height(4.dp))
+    // 件数は 1000 件以下を想定しているが、一覧に出すのは直近の20件に絞る。
+    captures.takeLast(20).reversed().forEach { file ->
+        val selected = file.name == selectedName
+        TextButton(onClick = { onSelect(file.name) }) {
+            Text((if (selected) "● " else "○ ") + file.name)
+        }
+    }
+}
+
+@Composable
+private fun OcrRowEditor(row: OcrConfirmRow, onEdit: (String) -> Unit) {
+    val known = row.evalPoint != null
+    val invalid = resolvePoint(row.editedPoint) is PointEdit.Invalid
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${row.rank}位",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (known) "読めた" else "不明",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        row.grade?.let { Text("グレード $it", style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = row.editedPoint,
+            onValueChange = onEdit,
+            label = { Text("評価点") },
+            isError = invalid,
+            supportingText = if (invalid) {
+                { Text("数字で入れてください（空欄は不明）") }
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (row.ocrText.isNotBlank()) {
+            Text("原文: ${row.ocrText.trim()}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+private fun newOcrSessionId(): String {
+    val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+    val suffix = UUID.randomUUID().toString().replace("-", "").take(6)
+    return "ocr-$stamp-$suffix"
+}

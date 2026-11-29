@@ -3,6 +3,7 @@ package net.st.hatsudesk.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.st.hatsudesk.core.model.CardMaster
+import net.st.hatsudesk.core.model.Run
 import net.st.hatsudesk.core.model.RunDocument
 import net.st.hatsudesk.core.store.DocumentStore
 import net.st.hatsudesk.core.store.RunIndexEntry
@@ -52,6 +53,10 @@ class RunRepository(filesDir: File) {
     suspend fun loadDetail(runId: String): RunDetailData? = withContext(Dispatchers.IO) {
         val document = store.loadRun(runId) ?: return@withContext null
         RunDetailData(document = document, cards = store.loadCards().associateBy { it.cardId })
+    }
+
+    suspend fun loadAllRuns(): List<Run> = withContext(Dispatchers.IO) {
+        store.loadRuns().map { it.run }
     }
 
     suspend fun loadDictionary(): DictionaryData = withContext(Dispatchers.IO) {
