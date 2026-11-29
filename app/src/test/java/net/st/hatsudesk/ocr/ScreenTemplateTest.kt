@@ -202,6 +202,30 @@ class ScreenTemplateTest {
     }
 
     /**
+     * サポート ROI は Lv 帯と**重なる**（実測の記録）。
+     *
+     * 設計案は「Lv は ROI の外」だったが、実測では `Lv 60`＋特訓花4 が y 0.52..0.91 に
+     * あり、ROI の下端 y 0.60 と 0.08 ぶん重なる。実測では照合が壊れていない
+     * （同一カード 1〜3bit、別カード 13bit 以上）ので重なりを認める。
+     * このテストは重なりを固定し、黙って「避けた」ことにするのを防ぐ。
+     * 重なりが意図せず広がったらここで落ちる。
+     */
+    @Test
+    fun supportRoiOverlapsTheLevelBandByTheMeasuredAmount() {
+        val card = PixelRect(88, 1050, 288, 162) // S1 の実測矩形
+        val roi = supportRoiFor(card)!!
+        val level = roiRectFor(card, SUPPORT_LEVEL_BAND)!!
+        assertTrue("重なりが無い（定数が変わった？）", intersects(roi, level))
+
+        // ROI 下端（カード内 y 0.60）を Lv 帯の上端（0.52）が越える量 = カード高の 8%
+        val overlapPx = (roi.y + roi.height) - level.y
+        val expected = (0.08 * card.height).toInt()
+        assertTrue("重なりが想定 $expected px から外れた: $overlapPx", kotlin.math.abs(overlapPx - expected) <= 2)
+        // Lv 帯のうち ROI に入るのは上端のごく一部で、帯の下半分は入らない
+        assertTrue("Lv 帯を食いすぎている", roi.y + roi.height < level.y + level.height / 2)
+    }
+
+    /**
      * S6 のレンタル札は ROI の外に**収まっていない**（実測の記録）。
      *
      * 設計案は「札は ROI の外」と書いたが、実測では札（カード内 x 0.42..1.0、

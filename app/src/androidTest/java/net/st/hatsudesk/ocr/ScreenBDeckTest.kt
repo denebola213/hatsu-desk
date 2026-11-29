@@ -229,8 +229,8 @@ class ScreenBDeckTest {
             // 同じ帯が辞書に2件あると、どちらか決められず未登録（安全側に倒れる）
             val dictionary = DeckDictionary(
                 templates = listOf(
-                    DeckTemplate(id = "MEM_M1", hashHex = hashes["M1"]!!.toString(16)),
-                    DeckTemplate(id = "MEM_M2", hashHex = hashes["M2"]!!.toString(16)),
+                    DeckTemplate(id = "MEM_M1", hashHex = java.lang.Long.toUnsignedString(hashes["M1"]!!, 16)),
+                    DeckTemplate(id = "MEM_M2", hashHex = java.lang.Long.toUnsignedString(hashes["M2"]!!, 16)),
                 ),
             )
             val roi = crop(bitmap, memoryRoiFor(slots[0].rect)!!)
