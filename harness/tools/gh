@@ -9,4 +9,16 @@ esac
 . "$H/secrets/$envf"
 export GH_APP_ID GH_APP_INSTALLATION_ID
 export GH_APP_KEY="$H/secrets/$key"
+
+# レビューの投稿は「1人・直列・review 名義」を強制する門を通す。
+# 名義の検査にはログイン名が要るので、先にトークンを取って環境に入れる。
+case "${1:-} ${2:-}" in
+  "pr review")
+    tok=$(/usr/local/bin/python3 "$dir/gh-app-token.py" --token)
+    GH_TOKEN="$tok" PATH="$PATH:/usr/local/bin" \
+      /usr/local/bin/python3 "$dir/review_once.py" "$@"
+    exit $?
+    ;;
+esac
+
 exec /usr/local/bin/python3 "$dir/gh-app-token.py" -- gh "$@"
