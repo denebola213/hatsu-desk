@@ -30,12 +30,11 @@ class ScreenTemplateTest {
         assertEquals(200, vo.width)
         assertEquals(46, vo.height)
 
-        // Da は #40 の実測値 520..720 のまま（この PR では変えない。
-        // 541..670 への見直しは別PR fix/m2-da-band）。
+        // Da は x 541..670、幅 129。#40 の 520..720 では左の「SS+」の「+」
+        // （x 520..539）が入り「5」と誤読して 52883 になる（層3e で実測）。
         val da = rectAt(template, 1, 1080, 2340)!!
-        assertEquals(520, da.x)
-        assertEquals(200, da.width)
-
+        assertEquals(541, da.x)
+        assertEquals(129, da.width)
         assertEquals(740, rectAt(template, 2, 1080, 2340)!!.x)
 
         val hp = toPixelRect(template.hp!!, 1080, 2340)!!

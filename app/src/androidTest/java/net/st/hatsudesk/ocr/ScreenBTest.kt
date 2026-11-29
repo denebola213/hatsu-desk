@@ -70,10 +70,10 @@ class ScreenBTest {
             assertEquals(766, rects[0]!!.y)
             assertEquals(200, rects[0]!!.width)
             assertEquals(46, rects[0]!!.height)
-            // Da は origin/main と同じ 520..720（#40 の実測値。見直しは別PR fix/m2-da-band）。
-            // この PR では触らない。
-            assertEquals(520, rects[1]!!.x)
-            assertEquals(200, rects[1]!!.width)
+            // Da は x 541..670、幅 129。#40 の 520..720 では左の「SS+」の「+」
+            // （x 520..539）が入り「5」と誤読して 52883 になる（層3e で実測）。
+            assertEquals(541, rects[1]!!.x)
+            assertEquals(129, rects[1]!!.width)
             assertEquals(740, rects[2]!!.x)
             // 体力は行が少し下（数字の上端 795）
             assertEquals(940, toPixelRect(template.hp!!, bounds.width, bounds.height)!!.x)
