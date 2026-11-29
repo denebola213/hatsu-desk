@@ -30,10 +30,10 @@ class ScreenTemplateTest {
         assertEquals(200, vo.width)
         assertEquals(46, vo.height)
 
-        // Da は #40 の実測値 520..720 のまま（この PR では変えない。
+        // Da は 541 から（#40 の 520 では端末側 Tesseract が 52883 と読むため修正した。
         // 541..670 への見直しは別PR fix/m2-da-band）。
         val da = rectAt(template, 1, 1080, 2340)!!
-        assertEquals(520, da.x)
+        assertEquals(541, da.x)
         assertEquals(200, da.width)
 
         assertEquals(740, rectAt(template, 2, 1080, 2340)!!.x)
