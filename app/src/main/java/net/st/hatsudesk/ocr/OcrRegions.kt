@@ -272,7 +272,7 @@ fun defaultScreenTemplate(): ScreenTemplate {
     return ScreenTemplate(
         params = listOf(
             band(300, 766, 200, 46), // Vo: 1810
-            band(541, 766, 200, 46), // Da: 2883（520 では端末側 Tesseract が 52883 と読む。下の「#40 実測値の修正」参照）
+            band(520, 766, 200, 46), // Da: 2883（帯の左端の見直しは別PR fix/m2-da-band で扱う）
             band(740, 766, 200, 46), // Vi: 1740
         ),
         hp = band(940, 795, 120, 46), // 38
