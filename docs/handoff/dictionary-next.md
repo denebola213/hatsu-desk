@@ -7,13 +7,13 @@
 | 項目 | 値 | 確認方法 |
 | --- | --- | --- |
 | main | `420a9f0`（PR #58 まで） | `git log --oneline -1 main` |
-| テスト | **270件**（`:core` 72 / `:app` 197 相当）failures 0 errors 0 skipped 0 | `bash scripts/abuild.sh lint testDebugUnitTest assembleDebug` |
+| テスト | ゲート表示は **270件** failures 0 errors 0 skipped 0（ソースの `@Test` は **269** ＝ `:core` 72 / `:app` 197。差1件は後述の stale XML） | `bash scripts/abuild.sh lint testDebugUnitTest assembleDebug` |
 | 層3e | `OK (19 tests)`、`✓ OK (19 tests, 読み取り 6 行, API 37.0)` | `bash scripts/verify-emulator.sh`（単独実行） |
 | APK | 22,402,950 bytes、INTERNET 権限なし | 上のゲート出力 |
 | open の PR | 0件 | `gh pr list --state open` |
 | open の Issue | #30（M2 本体）のみ。#41 は CLOSED | `gh issue view` |
 | ADR | 0001〜0020 | `ls docs/adr/` |
-| ローカルブランチ | main 以外に 7本（`docs/handoff-*` など）残骸あり | `git branch` |
+| ローカルブランチ | main 以外に 8本（`docs/handoff-*` など）残骸あり | `git branch` |
 
 注意: テスト件数の内訳は環境で 1件ずれる。**ソースの `@Test` は `:core` 72 / `:app` 197 = 269**。270 と出るのは、`abuild.sh` の rsync に `--delete` が無く、ソースが消えた古い `TEST-*.xml`（`DiagTest`）がビルドホストに残って集計に混ざるため。**270 を基準値として固定しないこと。**
 
@@ -41,9 +41,9 @@
 | 項目 | 実測 | 帰結 |
 | --- | --- | --- |
 | サポートの別カード間距離 | 最小 13 bit（S1〜S6 は6枚とも別カード） | `acceptWithin=4` / `minGap=3` で誤受理しない。**辞書を入れれば当たる見込み** |
-| メモリーの距離 | 同一スキル帯 1〜3 bit、別帯 17〜18 bit | **M1/M2/M3 は別カードなのに距離1〜3。カードを特定できない**。ROI がスキル構成を見ているだけ |
+| メモリーの距離 | **別カード同士**で同一スキル帯 1〜3 bit、別帯 17〜18 bit | **M1/M2/M3 は別カードなのに距離1〜3。カードを特定できない**。ROI がスキル構成を見ているだけ。同一カードのペアは実画面に無く未測定 |
 | 同一カードの距離（近い側） | **未測定** | 実画面に同じカードのペアが1組も無い。`acceptWithin=4` の根拠が無い |
-| レンタル札の ROI 混入（S6） | 鮮ピンク率 0.637（他は ≤0.002） | 札あり／なしで同一カードが別物に見える恐れ。ADR 0020 で「重なりを認めて固定」 |
+| レンタル札の ROI 混入（S6） | **ROI の鮮ピンク率 0.295**（他枠 ≤0.001）。札の帯そのものは 0.637 | 札あり／なしで同一カードが別物に見える恐れ。ADR 0020 で「重なりを認めて固定」 |
 | 空枠の実例 | **7枚中 0枚** | 「未取得」と名指しする判定器は作れない。今は「判定できません」＋枠番号まで |
 
 `memory` の ROI を作り直さない限り、メモリーの照合は辞書を入れても意味がない。**先に ROI を直す。**
