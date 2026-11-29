@@ -38,13 +38,3 @@ data class Ranking(
     @SerialName("ended_at") val endedAt: String? = null,
     @SerialName("captured_at") val capturedAt: String? = null,
 )
-
-/** `producer` 表。ゲーム内に ID が無いので名前とサムネ pHash で同一性を見る。 */
-@Serializable
-data class Producer(
-    val id: String,
-    val name: String? = null,
-    @SerialName("name_norm") val nameNorm: String? = null,
-    @SerialName("thumb_phash") val thumbPhash: String? = null,
-    @SerialName("first_seen") val firstSeen: String? = null,
-)

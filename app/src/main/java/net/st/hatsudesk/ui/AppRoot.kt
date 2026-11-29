@@ -27,10 +27,13 @@ sealed interface Screen {
 
     /** M1-a の暫定画面。投影と「いまのフレームを1枚保存」。 */
     data object Projection : Screen
+
+    /** M1-c の読み取り確認。キャプチャから Tesseract で読んで保存する。投影タブは変えない。 */
+    data object Ocr : Screen
 }
 
 @Composable
-fun HatsuDeskApp(repository: RunRepository) {
+fun HatsuDeskApp(repository: RunRepository, filesDir: java.io.File) {
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.RunList)) }
 
     // 一覧は保存後に読み直す。世代を上げて LaunchedEffect を再実行させる。
@@ -68,9 +71,17 @@ fun HatsuDeskApp(repository: RunRepository) {
                     onManualEntry = { stack = stack + Screen.ManualEntry },
                     onDictionary = { stack = stack + Screen.CardDictionary },
                     onProjection = { stack = stack + Screen.Projection },
+                    onOcr = { stack = stack + Screen.Ocr },
                 )
 
                 Screen.Projection -> ProjectionScreen(onBack = pop)
+
+                Screen.Ocr -> OcrConfirmScreen(
+                    repository = repository,
+                    filesDir = filesDir,
+                    onBack = pop,
+                    onSaved = { listGeneration += 1 },
+                )
 
                 is Screen.RunDetail -> RunDetailScreen(
                     repository = repository,

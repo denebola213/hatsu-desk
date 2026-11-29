@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -25,6 +26,11 @@ android {
         buildConfigField("String", "COMPILE_SDK", "\"$compileSdk.${compileSdkMinor ?: 0}\"")
         buildConfigField("String", "BUILD_TOOLS_PIN", "\"$buildToolsVersion\"")
         buildConfigField("String", "TARGET_SDK", "\"$targetSdk\"")
+        // Tesseract の .so は arm64-v8a だけを同梱する（ADR 0013 の実測で増分が最小）。
+        // debug も同じ。実機（arm64）でしか動かさない前提で、APK を膨らませない。
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildFeatures {
@@ -57,6 +63,11 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+
+    // OCR は Tesseract4Android（標準版）＋ tessdata_fast の jpn（ADR 0013）。:core には入れない。
+    implementation(libs.tesseract4android)
+    // regions.json（filesDir、APK に焼き込まない領域定義）の読み書きに使う。
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit4)
 }
