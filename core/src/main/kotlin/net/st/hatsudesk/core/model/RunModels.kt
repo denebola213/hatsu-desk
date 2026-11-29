@@ -12,7 +12,6 @@ import kotlinx.serialization.Serializable
 data class Run(
     val id: String,
     @SerialName("ranking_id") val rankingId: String,
-    @SerialName("producer_id") val producerId: String? = null,
     @SerialName("session_id") val sessionId: String? = null,
     val rank: Int? = null,
     val plv: Int? = null,

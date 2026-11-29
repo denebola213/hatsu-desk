@@ -26,7 +26,6 @@ import kotlin.concurrent.withLock
 data class RunIndexEntry(
     @SerialName("run_id") val runId: String,
     @SerialName("ranking_id") val rankingId: String,
-    @SerialName("producer_id") val producerId: String? = null,
     val rank: Int? = null,
     @SerialName("eval_point") val evalPoint: Int? = null,
     @SerialName("param_total") val paramTotal: Int? = null,
@@ -151,7 +150,6 @@ class DocumentStore(root: Path) {
                     RunIndexEntry(
                         runId = run.id,
                         rankingId = run.rankingId,
-                        producerId = run.producerId,
                         rank = run.rank,
                         evalPoint = run.evalPoint,
                         paramTotal = run.paramTotal,

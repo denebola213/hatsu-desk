@@ -64,7 +64,6 @@ class DocumentStoreTest {
         run = Run(
             id = id,
             rankingId = "ranking-1",
-            producerId = "producer-1",
             sessionId = "session-1",
             rank = 3,
             plv = 42,
