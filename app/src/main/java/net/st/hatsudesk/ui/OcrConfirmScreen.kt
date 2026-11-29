@@ -1,5 +1,7 @@
 package net.st.hatsudesk.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.st.hatsudesk.core.aggregate.RunIngest
+import net.st.hatsudesk.ocr.DeckKind
+import net.st.hatsudesk.ocr.DeckOutcome
+import net.st.hatsudesk.ocr.DeckRecognizer
+import net.st.hatsudesk.ocr.DeckSlotResult
+import net.st.hatsudesk.ocr.deckSlots
+import net.st.hatsudesk.ocr.defaultScreenTemplate
+import net.st.hatsudesk.ocr.memoryRoiFor
+import net.st.hatsudesk.ocr.supportRoiFor
+import net.st.hatsudesk.ocr.undeterminedSlotsLine
 import net.st.hatsudesk.core.model.RunDocument
 import net.st.hatsudesk.core.store.CaptureFile
 import net.st.hatsudesk.core.store.CaptureStore
@@ -83,6 +94,8 @@ fun OcrConfirmScreen(
     var rows by remember { mutableStateOf<List<OcrConfirmRow>>(emptyList()) }
     var hasRead by remember { mutableStateOf(false) }
     var readInfo by remember { mutableStateOf<TesseractOcr.OcrRead?>(null) }
+    // 編成枠のうち読めなかった枠（例: `判定できません: S3, M2`）。無ければ null。
+    var deckLine by remember { mutableStateOf<String?>(null) }
 
     var rankingId by rememberSaveable { mutableStateOf("") }
     var editInvalid by remember { mutableStateOf(false) }
@@ -117,6 +130,8 @@ fun OcrConfirmScreen(
                 readInfo = result
                 rows = toConfirmRows(result.template.firstRank, result)
                 hasRead = true
+                // 編成枠も同じ画像から読む。失敗しても行の読み取りは残す。
+                deckLine = withContext(Dispatchers.Default) { readDeckLine(image, filesDir) }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -210,6 +225,9 @@ fun OcrConfirmScreen(
                 SectionTitle("確認")
                 readInfo?.let { info ->
                     Text(describeRead(info), style = MaterialTheme.typography.bodySmall)
+                }
+                deckLine?.let { line ->
+                    Text(line, style = MaterialTheme.typography.titleSmall)
                 }
                 Text(
                     "評価点が読めなかった行は「不明」。埋めれば保存できます。空欄のままは不明として数えます。",
@@ -363,3 +381,51 @@ private fun describeRead(result: TesseractOcr.OcrRead): String =
     } else {
         "行帯は files/regions.json（先頭${result.template.firstRank}位・${result.template.rows.size}行）"
     }
+
+/**
+ * 同じ画像から編成10枠を読み、「判定できません: S3, M2」の一行を返す。
+ *
+ * 読めた枠・未登録の枠はここでは出さない。画像が画面Bでない・辞書が無い・
+ * 枠が切れない、のいずれも null（行の読み取りは残す）。ROI の座標は
+ * 変えない（ADR 0020 の裁定: 重なりを受け入れる）。
+ */
+private fun readDeckLine(image: File, filesDir: File): String? = runCatching {
+    val bitmap = BitmapFactory.decodeFile(image.absolutePath) ?: return null
+    try {
+        val dictionary = DeckRecognizer.load(filesDir)
+        val slots = deckSlots(defaultScreenTemplate(), bitmap.width, bitmap.height)
+        val results = slots.map { slot ->
+            val roiRect = if (slot.kind == DeckKind.SUPPORT) {
+                supportRoiFor(slot.rect)
+            } else {
+                memoryRoiFor(slot.rect)
+            } ?: return@map DeckSlotResult(
+                slot = slot.id,
+                kind = slot.kind,
+                outcome = DeckOutcome.UNDETERMINED,
+            )
+            if (roiRect.width < 8 || roiRect.height < 8) {
+                return@map DeckSlotResult(
+                    slot = slot.id,
+                    kind = slot.kind,
+                    outcome = DeckOutcome.UNDETERMINED,
+                )
+            }
+            val roi = runCatching {
+                Bitmap.createBitmap(bitmap, roiRect.x, roiRect.y, roiRect.width, roiRect.height)
+            }.getOrNull() ?: return@map DeckSlotResult(
+                slot = slot.id,
+                kind = slot.kind,
+                outcome = DeckOutcome.UNDETERMINED,
+            )
+            try {
+                DeckRecognizer.recogniseSlot(slot, roi, dictionary)
+            } finally {
+                if (roi !== bitmap) roi.recycle()
+            }
+        }
+        undeterminedSlotsLine(results)
+    } finally {
+        bitmap.recycle()
+    }
+}.getOrNull()

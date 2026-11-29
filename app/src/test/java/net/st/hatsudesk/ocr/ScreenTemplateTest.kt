@@ -23,19 +23,19 @@ class ScreenTemplateTest {
         assertEquals(1080, template.referenceWidth)
         assertEquals(2340, template.referenceHeight)
 
-        // 実測: Vo は x 300..500 / y 766..812
+        // 実測: Vo の数字は x 341..420 / y 776..807。箱は数字の外側（端の濃い画素 0%）
         val vo = rectAt(template, 0, 1080, 2340)!!
-        assertEquals(300, vo.x)
-        assertEquals(766, vo.y)
-        assertEquals(200, vo.width)
-        assertEquals(46, vo.height)
+        assertEquals(332, vo.x)
+        assertEquals(772, vo.y)
+        assertEquals(129, vo.width)
+        assertEquals(40, vo.height)
 
-        // Da は x 541..670、幅 129。#40 の 520..720 では左の「SS+」の「+」
-        // （x 520..539）が入り「5」と誤読して 52883 になる（層3e で実測）。
+        // Da の数字は x 546..627。左の「SS+」の「+」（x 520..539）を抱えないこと。
+        // #40 の 520..720 は抱えて Tesseract が 52883 と読んだ（#45 で修正、今回は端を実測）。
         val da = rectAt(template, 1, 1080, 2340)!!
         assertEquals(541, da.x)
-        assertEquals(129, da.width)
-        assertEquals(740, rectAt(template, 2, 1080, 2340)!!.x)
+        assertEquals(119, da.width)
+        assertEquals(751, rectAt(template, 2, 1080, 2340)!!.x)
 
         val hp = toPixelRect(template.hp!!, 1080, 2340)!!
         assertEquals(940, hp.x)
@@ -47,10 +47,12 @@ class ScreenTemplateTest {
     fun bandsScaleWithTheImage() {
         val template = defaultScreenTemplate()
         val half = rectAt(template, 0, 540, 1170)!!
-        assertEquals(150, half.x)
-        assertEquals(383, half.y)
-        assertEquals(100, half.width)
-        assertEquals(23, half.height)
+        // Vo の箱は 332,772,129,40（1080×2340）。半分の解像度では四捨五入で
+        // 166, 386, 65, 20 になる。
+        assertEquals(166, half.x)
+        assertEquals(386, half.y)
+        assertEquals(65, half.width)
+        assertEquals(20, half.height)
     }
 
     /** 画像の外を指す帯でも落ちず、画像の中に収まる。 */
