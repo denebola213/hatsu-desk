@@ -6,8 +6,10 @@ SilverBullet（notes.st-albireo.net）にも同じ内容の写しがある。読
 
 ## 文書
 
-- [設計 v0.9](design/01-ranking-deck-viewer.md) — 現在の姿。上書きして育てる
+- [設計 v0.11](design/01-ranking-deck-viewer.md) — 現在の姿。上書きして育てる
+- [引き継ぎ（M2 を始める人向け）](handoff/README.md) — 現在地・制約・検証の回し方・落とし穴
 - [ビルド環境](build-environment.md) — コンテナと固定している版
+- [M2 の Issue 下書き](handoff/m2-issue.md) — スコープと受入条件
 
 ## ADR
 
