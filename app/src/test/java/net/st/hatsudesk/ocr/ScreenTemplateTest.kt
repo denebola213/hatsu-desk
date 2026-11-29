@@ -28,7 +28,8 @@ class ScreenTemplateTest {
         assertEquals(200, vo.width)
         assertEquals(46, vo.height)
 
-        assertEquals(520, rectAt(template, 1, 1080, 2340)!!.x)
+        // Da は 541。520 だと左に「SS+」の「+」が入り、52883 と読める（実測）
+        assertEquals(541, rectAt(template, 1, 1080, 2340)!!.x)
         assertEquals(740, rectAt(template, 2, 1080, 2340)!!.x)
 
         val hp = toPixelRect(template.hp!!, 1080, 2340)!!

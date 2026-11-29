@@ -268,7 +268,7 @@ fun defaultScreenTemplate(): ScreenTemplate {
     return ScreenTemplate(
         params = listOf(
             band(300, 766, 200, 46), // Vo: 1810
-            band(520, 766, 200, 46), // Da: 2883
+            band(541, 766, 200, 46), // Da: 2883
             band(740, 766, 200, 46), // Vi: 1740
         ),
         hp = band(940, 795, 120, 46), // 38

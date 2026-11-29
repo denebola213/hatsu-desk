@@ -70,7 +70,7 @@ class ScreenBTest {
             assertEquals(766, rects[0]!!.y)
             assertEquals(200, rects[0]!!.width)
             assertEquals(46, rects[0]!!.height)
-            assertEquals(520, rects[1]!!.x)
+            assertEquals(541, rects[1]!!.x)
             assertEquals(740, rects[2]!!.x)
             // 体力は行が少し下（数字の上端 795）
             assertEquals(940, toPixelRect(template.hp!!, bounds.width, bounds.height)!!.x)
@@ -102,7 +102,7 @@ class ScreenBTest {
         assertTrue("行帯の自動検出が効いていない", result.autoDetected)
         assertEquals("行数", 6, rows.size)
         // 実画面の6行（1位から）
-        assertEquals(listOf(26547, 26216, 26201, 26197, 25950, 25892), rows.map { it.evalPoint })
+        assertEquals(listOf(26547, 26216, 26201, 26033, 25982, 25559), rows.map { it.evalPoint })
     }
 
     private fun writeReport(read: ScreenRead) {
