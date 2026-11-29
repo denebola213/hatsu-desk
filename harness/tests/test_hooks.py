@@ -16,7 +16,7 @@ HOOKS = Path(__file__).resolve().parent.parent / "hooks"
 PKG = "net.st.hatsudesk"
 
 
-def run(hooks_dir, hook, cmd, cwd):
+def run(hooks_dir, hook, cmd, cwd, env=None):
     payload = {
         "hook_event_name": "pre_tool_call",
         "tool_name": "terminal",
@@ -28,7 +28,7 @@ def run(hooks_dir, hook, cmd, cwd):
     p = subprocess.run(
         [sys.executable, str(hooks_dir / hook)],
         input=json.dumps(payload), capture_output=True, text=True,
-        env=dict(os.environ), timeout=40,
+        env={**os.environ, **(env or {})}, timeout=40,
     )
     try:
         d = json.loads(p.stdout.strip() or "{}")
@@ -69,6 +69,21 @@ def setup():
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], check=True)
 
+    # gh の代役。PR の状態を環境変数で切り替えて返す。
+    # マージの門番（承認の本数・承認後の push）を回帰として固定するため。
+    fake_gh = tmp / "gh"
+    fake_gh.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "a = sys.argv[1:]\n"
+        "if a[:2] == ['pr', 'view']:\n"
+        "    d = json.loads(os.environ.get('FAKE_PR', '{}'))\n"
+        "    print(json.dumps(d))\n"
+        "    sys.exit(0)\n"
+        "sys.exit(1)\n"
+    )
+    fake_gh.chmod(0o755)
+
     regions = tmp / "regions.json"
     regions.write_text(json.dumps({
         "version": 1,
@@ -81,7 +96,7 @@ def setup():
         "package": PKG,
         "review_marker": "<!-- agent-dev-org:review-approved -->",
         "tap_regions_source": str(regions),
-        "tools": {"adb": str(fake_adb)},
+        "tools": {"adb": str(fake_adb), "gh": str(fake_gh)},
     }, ensure_ascii=False))
     return tmp, repo, hooks
 
@@ -126,6 +141,32 @@ CASES = [
     ("adb_guard.py", "adb shell input swipe 10 10 900 900 300", "block", "領域外スワイプ"),
 ]
 
+# マージの門番。承認の本数と、承認後の push を見る。
+# PR #60 で並列レビューが二重承認を作り、そのままマージされた事故の回帰。
+_HEAD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+_OK_BODY = {"state": "OPEN", "isDraft": False, "reviewDecision": "APPROVED",
+            "comments": [], "headRefOid": _HEAD,
+            "reviews": [{"state": "APPROVED", "author": {"login": "reviewer"},
+                         "commit": {"oid": _HEAD}}]}
+
+
+def _pr(**over):
+    d = json.loads(json.dumps(_OK_BODY))
+    d.update(over)
+    return json.dumps(d)
+
+
+MERGE_CASES = [
+    ({"FAKE_PR": _pr()}, "allow", "承認1件・先頭一致"),
+    ({"FAKE_PR": _pr(reviews=[
+        {"state": "APPROVED", "author": {"login": "reviewer"}, "commit": {"oid": _HEAD}},
+        {"state": "APPROVED", "author": {"login": "reviewer"}, "commit": {"oid": _HEAD}},
+    ])}, "block", "承認が2件（並列レビュー）"),
+    ({"FAKE_PR": _pr(reviewDecision="REVIEW_REQUIRED", reviews=[])}, "block", "未承認"),
+    ({"FAKE_PR": _pr(headRefOid="b" * 40)}, "block", "承認後に push した"),
+    ({"FAKE_PR": _pr(isDraft=True)}, "block", "ドラフト"),
+]
+
 
 def main():
     tmp, repo, hooks = setup()
@@ -140,7 +181,18 @@ def main():
         print(f"{okmark}{hook:<10} {expect:<7} {got:<7} {note}")
         if got != expect:
             print(f"    cmd: {c}\n    reason: {reason}")
-    print(f"\n{len(CASES) - failures}/{len(CASES)} passed")
+    print()
+    for env, expect, note in MERGE_CASES:
+        got, reason = run(hooks, "git_guard.py", "gh pr merge 1 --squash", repo, env=env)
+        if got != expect:
+            failures += 1
+        okmark = "  " if got == expect else "× "
+        print(f"{okmark}premerge    {expect:<7} {got:<7} {note}")
+        if got != expect:
+            print(f"    reason: {reason}")
+
+    total = len(CASES) + len(MERGE_CASES)
+    print(f"\n{total - failures}/{total} passed")
     return 1 if failures else 0
 
 

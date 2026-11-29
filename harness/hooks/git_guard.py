@@ -211,7 +211,8 @@ def gate_merge(args, policy, cwd):
     marker = policy.get("review_marker", "<!-- agent-dev-org:review-approved -->")
     try:
         out = subprocess.run(
-            [gh, "pr", "view", pr, "--json", "reviewDecision,state,isDraft,comments"],
+            [gh, "pr", "view", pr, "--json",
+             "reviewDecision,state,isDraft,comments,reviews,headRefOid"],
             capture_output=True, text=True, timeout=15, cwd=cwd,
         )
         if out.returncode != 0 or not out.stdout.strip():
@@ -235,6 +236,32 @@ def gate_merge(args, policy, cwd):
         block(
             f"PR #{pr} はレビュー未承認（reviewDecision={decision or 'NONE'}）。"
             "レビュー担当が承認マーカーをコメントするまでマージしない。"
+        )
+
+    # 承認の本数を見る。reviewDecision は「承認済みか」しか言わないので、
+    # 並列にレビュー担当を走らせて同じコミットに二重の承認が付いても素通りする
+    # （PR #60 で実際に起きた）。1本に絞る規則は文章では守られなかったので、
+    # ここで構造的に止める。
+    approvals = []
+    approved_commits = set()
+    for r in data.get("reviews") or []:
+        if (r.get("state") or "").upper() != "APPROVED":
+            continue
+        who = ((r.get("author") or {}).get("login")) or "?"
+        approvals.append(who)
+        oid = ((r.get("commit") or {}).get("oid")) or ""
+        if oid:
+            approved_commits.add(oid)
+    if len(approvals) > 1:
+        block(
+            f"PR #{pr} の承認が {len(approvals)} 件ある（{', '.join(approvals)}）。"
+            "レビュー担当は1本に絞る。並列に走らせた痕跡なのでマージしない。"
+        )
+    head = data.get("headRefOid") or ""
+    if approved_commits and head and head not in approved_commits:
+        block(
+            f"PR #{pr} は承認された後に push されている（承認 {sorted(approved_commits)[0][:8]} /"
+            f" 先頭 {head[:8]}）。再レビューを受けるまでマージしない。"
         )
 
 
