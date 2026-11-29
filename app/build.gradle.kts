@@ -57,6 +57,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // spike/tesseract-size: Tesseract4Android（標準版）の APK 増分を実測する
+    implementation(libs.tesseract4android)
 
     testImplementation(libs.junit4)
 }
