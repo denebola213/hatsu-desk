@@ -45,6 +45,7 @@ M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り�
 | **0017** | **行帯は実行時に決める**。評価点の列を1回 OCR（PSM 6）して単語ボックスを取り、`regions.json` の基準画面から幅比で拡大したピッチの格子に当てる。当たらなければ JSON の値（`autoDetect: false` で固定可） | 画面Aの読み取り |
 | **0018** | **グレードは文字優先**（編集距離1まで許容）。読めなければ pHash＋色で照合し、僅差なら決めず候補を残す | グレードの読み取り |
 | **0019** | **画面B は基準画面 1080×2340 の実測値**を既定にする。パラメータは**等倍**で読む（拡大すると `2883` が `52883` になる）。読めない値は null、0 で埋めない | 画面B のパラメータ |
+| **0020** | **編成の枠は実測で固定**（サポート6＝2列×3行 288×162、メモリー4＝縦1列 227×128）。照合 ROI はカード上部中央（下部35%は Lv・タイプ円・虹帯で汚れている）。**空枠を既知カードと誤認しない**ことを合格ラインにし、「未取得」と名指しする判定器は実例待ち | 画面B の編成 |
 
 ## 3. 破ってはいけない制約
 
@@ -135,7 +136,7 @@ ssh <ビルドホスト> \
 | `app/.../ocr/OcrRegions.kt` | 画面A: `regions.json` の読み書きと既定値、`bandHintFor`、`gradeBand`。画面B: `ScreenTemplate` / `ScreenRead` / `defaultScreenTemplate()` / `readScreenB()` |
 | `app/src/androidTest/.../ScreenBTest.kt` | 実画像での画面B（Vo/Da/Vi/体力）。1080×2340 のランキング画面で自動検出も見る |
 | `app/src/androidTest/.../ScreenBDeckTest.kt` | 実画像から10枠を切り出し、寸法・非空白・ROI のハッシュ・カード間距離・空枠の `UNDETERMINED` を検査 |
-| `app/.../ocr/GradeDictionary.kt` | グレード／編成の辞書（端末内 JSON）、`feature()`、判定。ADR 0018 / 0020。hash は `Long.toUnsignedString` で書く（#42 で修正済み、`GradeDictionaryTest.negativeHashSurvivesTheDictionaryRoundTrip` が固定） |
+| `app/.../ocr/GradeDictionary.kt` | **グレード**の辞書（端末内 JSON）、`feature()`、判定。ADR 0018。hash は `Long.toUnsignedString` で書く（#42 で修正済み、`GradeDictionaryTest.negativeHashSurvivesTheDictionaryRoundTrip` が固定）。編成の辞書は DeckDictionary.kt 側 |
 | `app/.../ocr/DeckDictionary.kt` | 編成の辞書（端末内 JSON）と判定 `DeckRecognizer`（同じファイル内の object）。`MATCHED` / `UNREGISTERED` / `UNDETERMINED`、`isBlank`・`rentalOf`・`undeterminedSlotsLine`。ADR 0020 |
 | `app/.../ocr/OcrRegions.kt`（続き） | 画面B の `supports`（6）・`memories`（4）の矩形と ROI 比率（`SUPPORT_ROI` / `MEMORY_ROI` / `SUPPORT_LEVEL_BAND`） |
 | `app/.../ocr/OcrEdits.kt` | 確認画面の行モデル。評価点とグレードの編集・検証（語彙外は保存しない） |
