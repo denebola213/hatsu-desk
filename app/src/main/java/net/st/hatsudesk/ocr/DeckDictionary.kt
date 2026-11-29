@@ -85,8 +85,21 @@ enum class DeckOutcome {
     UNDETERMINED,
 }
 
-/** 確認画面に出す文言（「未取得」とは書かない）。 */
+/** 確認画面に出す文言（「未取得」とは名指ししない）。 */
 const val UNDETERMINED_LABEL = "判定できません"
+
+/**
+ * 確認画面に出す一行。読めなかった枠が無ければ null。
+ *
+ * 例: `判定できません: S3, M2`。新しい画面は作らず、既存の確認画面
+ * （`OcrConfirmScreen`）がこの文字列をそのまま出す。
+ */
+fun undeterminedSlotsLine(results: List<DeckSlotResult>): String? {
+    val names = results
+        .filter { it.outcome == DeckOutcome.UNDETERMINED }
+        .map { it.slot }
+    return if (names.isEmpty()) null else "$UNDETERMINED_LABEL: ${names.joinToString(", ")}"
+}
 
 /** 1枠ぶんの読み取り結果。枠番号（S1..S6 / M1..M4）付き。 */
 data class DeckSlotResult(
@@ -138,6 +151,8 @@ object DeckRecognizer {
      * 計算はすべて `:core` 側（ADR 0007）。
      *
      * 白紙・単色の ROI は null（[DeckOutcome.UNDETERMINED] 相当）。
+     * 中身は [featureFromPixels]。null 判定の分岐は [recogniseSlotFromFeature] で
+     * JVM のテストから直接叩ける。
      */
     fun feature(roi: Bitmap): DeckFeature? {
         val w = roi.width
@@ -145,10 +160,18 @@ object DeckRecognizer {
         if (w <= 0 || h <= 0) return null
         val pixels = IntArray(w * h)
         roi.getPixels(pixels, 0, w, 0, 0, w, h)
+        return featureFromPixels(pixels, w, h)
+    }
+
+    /**
+     * 画素列から特徴を取る。`Bitmap` を通さないので JVM のテストで叩ける。
+     * 白紙・単色なら null（[DeckOutcome.UNDETERMINED] 相当）。
+     */
+    fun featureFromPixels(pixels: IntArray, width: Int, height: Int): DeckFeature? {
         if (isBlank(pixels)) return null
         val luma = PerceptualHash.toLuma(pixels)
         return DeckFeature(
-            hash = PerceptualHash.hashImage(luma, w, h),
+            hash = PerceptualHash.hashImage(luma, width, height),
             histogram = ColorHistogram.of(pixels),
         )
     }
@@ -228,6 +251,9 @@ object DeckRecognizer {
     /**
      * 1枠を照合する。白紙・単色なら照合に回さず [DeckOutcome.UNDETERMINED]。
      * 候補に届かない枠は「似た別カードに寄せず」[DeckOutcome.UNREGISTERED]。
+     *
+     * 中身は [recogniseSlotFromFeature]。白紙・単色の分岐は `Bitmap` なしで
+     * JVM のテストから直接叩ける。
      */
     fun recogniseSlot(
         slot: DeckSlot,
@@ -235,13 +261,32 @@ object DeckRecognizer {
         dictionary: DeckDictionary,
         acceptWithin: Int = 4,
         minGap: Int = 3,
+    ): DeckSlotResult = recogniseSlotFromFeature(
+        slot = slot,
+        feature = feature(roi),
+        dictionary = dictionary,
+        acceptWithin = acceptWithin,
+        minGap = minGap,
+    )
+
+    /**
+     * [recogniseSlot] の本体。`feature` が null（白紙・単色で特徴が取れない）
+     * なら [DeckOutcome.UNDETERMINED]。`Bitmap` を通さないので JVM のテストで
+     * 白・単色グレー・黒の画素列からこの分岐を直接実行できる。
+     */
+    fun recogniseSlotFromFeature(
+        slot: DeckSlot,
+        feature: DeckFeature?,
+        dictionary: DeckDictionary,
+        acceptWithin: Int = 4,
+        minGap: Int = 3,
     ): DeckSlotResult {
-        val feature = feature(roi) ?: return DeckSlotResult(
-            slot = slot.id,
-            kind = slot.kind,
-            outcome = DeckOutcome.UNDETERMINED,
-        )
-        val read = recogniseWith(feature, dictionary, acceptWithin, minGap)
+        val read = feature?.let { recogniseWith(it, dictionary, acceptWithin, minGap) }
+            ?: return DeckSlotResult(
+                slot = slot.id,
+                kind = slot.kind,
+                outcome = DeckOutcome.UNDETERMINED,
+            )
         return if (read.accepted != null) {
             DeckSlotResult(
                 slot = slot.id,

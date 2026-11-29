@@ -2,6 +2,7 @@ package net.st.hatsudesk.ocr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +66,92 @@ class DeckRecognizerTest {
         assertTrue(DeckRecognizer.BLANK_MAX_VARIANCE < 1000.0)
         val dimPicture = pixels(64, 32) { x, y -> Triple(100 + (x + y) % 64, 90 + (x * 2) % 64, 110) }
         assertFalse(DeckRecognizer.isBlank(dimPicture))
+    }
+
+    // ---- recogniseSlot の UNDETERMINED 分岐（層1で直接実行する） ----
+
+    private fun supportSlot(id: String) = DeckSlot(id, DeckKind.SUPPORT, PixelRect(0, 0, 288, 162))
+
+    @Test
+    fun whitePixelsReachUndeterminedThroughSlot() {
+        val white = pixels(32, 32) { _, _ -> Triple(255, 255, 255) }
+        val result = DeckRecognizer.recogniseSlotFromFeature(
+            slot = supportSlot("S1"),
+            feature = DeckRecognizer.featureFromPixels(white, 32, 32),
+            dictionary = DeckDictionary(),
+        )
+        assertEquals(DeckOutcome.UNDETERMINED, result.outcome)
+        assertEquals("S1", result.slot)
+    }
+
+    @Test
+    fun flatGrayPixelsReachUndeterminedThroughSlot() {
+        val gray = pixels(32, 32) { _, _ -> Triple(200, 200, 200) }
+        val result = DeckRecognizer.recogniseSlotFromFeature(
+            slot = supportSlot("S3"),
+            feature = DeckRecognizer.featureFromPixels(gray, 32, 32),
+            dictionary = DeckDictionary(),
+        )
+        assertEquals(DeckOutcome.UNDETERMINED, result.outcome)
+    }
+
+    @Test
+    fun blackPixelsReachUndeterminedThroughSlot() {
+        val black = pixels(32, 32) { _, _ -> Triple(0, 0, 0) }
+        val result = DeckRecognizer.recogniseSlotFromFeature(
+            slot = supportSlot("M2"),
+            feature = DeckRecognizer.featureFromPixels(black, 32, 32),
+            dictionary = DeckDictionary(),
+        )
+        assertEquals(DeckOutcome.UNDETERMINED, result.outcome)
+    }
+
+    @Test
+    fun pictureLikePixelsDoNotReachUndeterminedThroughSlot() {
+        // 実画像相当（絵のある枠）: UNDETERMINED にならず、空の辞書なら未登録
+        val stripes = pixels(64, 32) { x, y -> Triple((x * 4) % 256, (y * 8) % 256, 128) }
+        val feature = DeckRecognizer.featureFromPixels(stripes, 64, 32)
+        assertNotNull("絵のある画素から特徴が取れない", feature)
+        val result = DeckRecognizer.recogniseSlotFromFeature(
+            slot = supportSlot("S1"),
+            feature = feature,
+            dictionary = DeckDictionary(),
+        )
+        assertEquals(DeckOutcome.UNREGISTERED, result.outcome)
+    }
+
+    @Test
+    fun matchedSlotIsNotUndetermined() {
+        val dict = DeckRecognizer.dictionaryOf(listOf("SP_SSR_0001" to 0x1234L))
+        val result = DeckRecognizer.recogniseSlotFromFeature(
+            slot = supportSlot("S1"),
+            feature = DeckRecognizer.featureOf(deckHash = 0x1234L, histogram = null),
+            dictionary = dict,
+        )
+        assertEquals(DeckOutcome.MATCHED, result.outcome)
+        assertEquals("SP_SSR_0001", result.matchedId)
+    }
+
+    // ---- 確認画面に出す一行 ----
+
+    @Test
+    fun undeterminedLineListsSlotNumbers() {
+        val results = listOf(
+            DeckSlotResult("S1", DeckKind.SUPPORT, DeckOutcome.MATCHED, matchedId = "SP_SSR_0001"),
+            DeckSlotResult("S3", DeckKind.SUPPORT, DeckOutcome.UNDETERMINED),
+            DeckSlotResult("M2", DeckKind.MEMORY, DeckOutcome.UNDETERMINED),
+        )
+        assertEquals("判定できません: S3, M2", undeterminedSlotsLine(results))
+    }
+
+    @Test
+    fun undeterminedLineIsNullWhenNothingUnreadable() {
+        val results = listOf(
+            DeckSlotResult("S1", DeckKind.SUPPORT, DeckOutcome.MATCHED, matchedId = "SP_SSR_0001"),
+            DeckSlotResult("S2", DeckKind.SUPPORT, DeckOutcome.UNREGISTERED),
+        )
+        assertNull(undeterminedSlotsLine(results))
+        assertNull(undeterminedSlotsLine(emptyList()))
     }
 
     // ---- recogniseWith の分岐 ----

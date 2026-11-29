@@ -186,6 +186,39 @@ class ScreenBDeckTest {
     }
 
     /**
+     * 本番経路（`feature(bitmap)` 経由）の UNDETERMINED 分岐。
+     *
+     * 層1 は画素列で分岐を叩くが、ここでは合成 Bitmap を [DeckRecognizer.recogniseSlot]
+     * に食わせて実際に動かす。白・単色グレー・黒のいずれも UNDETERMINED。
+     * 逆に実画像の ROI は `roiFeaturesCompute` ですべて特徴が取れており
+     * （＝UNDETERMINED にならない）、両側から本番経路を通している。
+     */
+    @Test
+    fun blankBitmapSlotIsUndeterminedThroughRecogniseSlot() {
+        val dictionary = DeckDictionary()
+        val colors = listOf(
+            "white" to 0xFFFFFFFF.toInt(),
+            "gray" to 0xFFC8C8C8.toInt(),
+            "black" to 0xFF000000.toInt(),
+        )
+        for ((name, color) in colors) {
+            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(color)
+                val slot = DeckSlot("S1", DeckKind.SUPPORT, PixelRect(0, 0, 64, 64))
+                val result = DeckRecognizer.recogniseSlot(slot, bitmap, dictionary)
+                assertEquals(
+                    "$name が UNDETERMINED にならない: $result",
+                    DeckOutcome.UNDETERMINED,
+                    result.outcome,
+                )
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    /**
      * メモリーのスキル3連の自己一致。M1/M2/M3 は同じ並び（距離 ~0）、
      * M4 だけ違う並び（距離が maxHits=8 の外）。
      *
