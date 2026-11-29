@@ -1,0 +1,4 @@
+# 層3e の実画像（headless.png）の指紋。画像そのものはリポジトリに置かない（ADR 0016）。
+# 4行目は実測の期待値で、ここが動いたら読み取りの前提が変わった合図。
+afe59570fecff247bca8d71c00e4db5e0fade6a611a1105fc39750fe50033d1c  headless.png
+39704 bytes / 1080x2410 / rows=6 / evalPoint 26,547–25,950
