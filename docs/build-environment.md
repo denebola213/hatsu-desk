@@ -1,10 +1,12 @@
 # ビルド環境 — Android ビルドコンテナ
 
-2026-11-29 / 状態: 稼働確認済み（v3）
+2026-11-29 / 状態: 稼働確認済み（v4）
 
 > v2 の変更: **常駐をやめ、`--rm` の都度起動にした**（ADR 0005）。v1 の「コンテナを常駐させて `podman exec` で駆動する」は誤っていた。イメージを AGP 9.5 / platform 37.2 に更新し、置き場をリポジトリへ移した。
 >
 > v3 の変更: **ビルドホストを特定のマシンに固定しない**（ADR 0014）。既定を fcos にし、`scripts/abuild.sh` が同期・実行・回収を担う。層2（画素→文字）もコンテナ内で回すようにした（ADR 0015）。
+>
+> v4 の変更: **層3 の既定の実行先をエミュレータにした**（ADR 0016）。ビルドイメージとは別タグで、KVM のあるホストで回す。実機は層3r と層4 にだけ要る。
 
 Android のビルド環境を Hermes のコンテナに入れず、ビルドホスト上の専用イメージで動かす。Hermes 側からは SSH 越しに `podman run --rm` で駆動する。
 
@@ -25,7 +27,7 @@ runc/crun は `/proc` のマウントと pivot_root を必要とするので、p
 
 Red Hat の podman-in-podman の記事が前提にする `--privileged`（または fuse デバイス＋unconfined な seccomp）を、この環境では満たせない。
 
-## 構成（v3）
+## 構成（v4）
 
 | 項目 | 値 |
 | --- | --- |
@@ -36,6 +38,7 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | SDK | cmdline-tools 23.0.0、platform-tools 37.0.3、platforms android-36 / 37.0 / 37.2、build-tools 36.0.0 / 37.0.0 |
 | Gradle | 9.6.0（イメージ内 `/opt/gradle`、wrapper も同版で生成） |
 | 起動 | `--rm` の都度起動。常駐しない |
+| エミュレータ | `localhost/android-emulator:api37-x86_64`（層3e。ビルドイメージとは別タグ） |
 | マウント | プロジェクト → `/work`、名前付きボリューム `android-build-gradle` → `/gradle`、署名鍵 `~/.android/hatsu-desk` → `/root/.android` |
 
 固定している値:
@@ -51,6 +54,7 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | `scripts/abuild.sh` | ビルド実行（`--rm`）。署名鍵の作成とマウントもここ |
 | `scripts/check-no-internet.sh` | `INTERNET` 権限の混入検査 |
 | `scripts/verify-image-ocr.sh` / `.py` | 層2（画素→文字）。コンテナ内で回す。端末を要さない（ADR 0015） |
+| `scripts/verify-emulator.sh` | 層3e（instrumentation）。エミュレータを起動して回す。端末を要さない（ADR 0016） |
 | `scripts/check-keystore-not-tracked.sh` | 署名鍵が git に入っていないことの検査（直接実行できる） |
 | `scripts/test-abuild-keystore-guard.sh` | 鍵置き場のガードと鍵の権限のテスト（podman 不要） |
 | ビルドホスト `~/.android/hatsu-desk/debug.keystore` | debug 署名鍵。**リポジトリの外**（下記） |
@@ -85,6 +89,9 @@ podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
 | `ABUILD_KEYSTORE_DIR` | `~/.android/hatsu-desk` | 署名鍵の置き場（**ビルドホスト上**のパス） |
 | `ABUILD_SSH_CONFIG` | `~/.ssh/config` | ssh の設定ファイル |
 | `ABUILD_FIXTURES` | （無し） | 層2の画像ディレクトリ（ビルドホスト上のパス） |
+| `ABUILD_FIXTURE` | `$HERMES_HOME/fixtures/hatsu-desk/headless.png` | 層3e の実画像1枚（**Hermes 側**のパス。毎回ビルドホストへ転送） |
+| `ABUILD_FIXTURE_REMOTE_DIR` | `hz-fixtures` | 転送先（`hz-work` とは分ける。同期の `--delete` で消えないように） |
+| `ABUILD_EMULATOR_IMAGE` | `localhost/android-emulator:api37-x86_64` | 層3e のイメージ |
 
 同期は `.git` `build` `.gradle` `.kotlin` `dist` を除いた片方向。成果物は APK を `dist/`、テスト結果を各モジュールの `build/test-results/` に戻し、件数を合計して出す。
 
@@ -197,6 +204,35 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 - `tesseract` はコンテナ内の 5.3.0。アプリの Tesseract4Android とは**別の engine** なので、これは近似（同じ学習データで近い版）
 - SELinux が有効なホストでは `:z` 無しの bind mount が `Permission denied` になる。読めないディレクトリは「空」ではなく**エラー**で落とす
 
+
+## エミュレータ（層3e）
+
+層3 の既定の実行先は実機ではなくエミュレータ（ADR 0016）。実機が要るのは層3r（同じテストを arm64 で）と層4（目視・投影の同意・fixture の作成）だけ。
+
+| 項目 | 値 |
+| --- | --- |
+| イメージ | `localhost/android-emulator:api37-x86_64`（`--rm`、ビルドイメージとは別タグ） |
+| 中身 | cmdline-tools、platform-tools、emulator、システムイメージ `system-images;android-37.0;aosp_atd;x86_64` と `android-26;default;x86_64` |
+| 大きさ | 8.04GB（API 26 を落とすと 3.2GB 減る。`--build-arg API26=0`） |
+| API | 26 と 37。26 は minSdk の下限で、これまで実機1台では確かめられなかった |
+| 前提 | ビルドホストに `/dev/kvm`（rootless podman では `--device /dev/kvm` で通す） |
+| 起動 | `-no-window -gpu off -no-snapshot -no-audio`。実測 13秒（API 37）/ 10秒（API 26）。`swiftshader_indirect` はこの構成でセグフォルトする |
+| 接続 | コンテナ内の `adb` が `emulator-5554` を見る。ホストの adb は使わない |
+
+**x86_64 の `.so` は近似である。** Tesseract4Android 4.9.0 の AAR は `arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64` を同梱しており、エミュレータで動くのは x86_64。実機の arm64 とは別バイナリなので、**層3e が緑でも arm64 が正しいことは保証しない**。層3e が見るのは Android 実行環境での統合（tessdata の展開、JNI のロード、保存経路）と API 水準の差。ABI そのものは層3r で見る。
+
+検証用の APK は x86_64 を含める（debug のみ）。製品の ABI 構成（`arm64-v8a` のみ）は変えない。
+
+**実画像は必須。** 画像を渡さずに回すと、読み取りの経路が確かめられないまま `OK (4 tests)` が出る。層3e の価値はそこにあるので、無ければ準備で停止する（終了コード 2、ビルドもしない）。
+
+画像は**リポジトリにもビルドホストにも常設しない**。Hermes 側の `$HERMES_HOME/fixtures/hatsu-desk/` で別管理し、`verify-emulator.sh` が毎回ビルドホストの `hz-fixtures/` へ送ってからマウントする。`hz-work` に置くと `abuild.sh` の `rsync --delete` で消える（実測）。
+
+画像を作るのは層4（人間）。ゲーム画面を撮る操作は自動化しない（ADR 0001）。
+
+`scripts/verify-emulator.sh` の終了コードは、合格 0 / 不合格 1 / 準備の失敗 2 / **KVM が無くスキップ 3**。スキップを成功と同じ 0 にしない。既定ゲートでは 3 を「未検証」として扱い、緑と区別する。
+
+イメージは Google 公式の SDK から組む。第三者のエミュレータイメージは使わない（中身を追えないため）。
+
 ## 検証結果
 
 2026-11-29 / **ビルドホストを fcos に移して実測（ADR 0014・0015）。**
@@ -212,8 +248,11 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 | `INTERNET` 権限 | 無し |
 | 層2（`verify-image-ocr.sh`） | 合成フィクスチャ6行すべて一致。期待値を1行わざと外すと **exit 1** |
 | 同期 | リポジトリ 16MB 程度。rsync で1秒未満 |
+| 層3e（`verify-emulator.sh`） | 通しで 23秒。API 37 と 26 で `OK (4 tests)`、画像つきで6行すべて一致 |
+| 層3e の APK | 22,337,355 → 30,353,430 bytes（+7.6MiB、x86_64 を足した検証用） |
+| エミュレータのイメージ | 8.04GB、ビルド 2分15秒 |
 
-層2の画像はリポジトリに置いていない（ゲーム画像を再配布しない）。実走したのは、行帯の位置に数字を描いた合成画像で、切り出しと OCR の経路が端末なしで通ることの確認。**実画面での精度は層3（実機）で見る。**
+層2の画像はリポジトリに置いていない（ゲーム画像を再配布しない）。実走したのは、行帯の位置に数字を描いた合成画像で、切り出しと OCR の経路が端末なしで通ることの確認。**実画面での精度は層3r（実機）で見る。**
 
 2026-11-28 / 署名鍵の共有（Issue #17）を入れた状態で `clean assembleDebug` を 2 回。署名証明書 `SHA-256` は 2 回とも `a1f13856cc97ec86ed9c51b3f0a3bffbe2708a335a93f6153b4d27c8dd6c3833`、APK の `sha256sum` も一致した。鍵の mtime とハッシュは 2 回目で変わらず（＝作り直されていない）。修正前の `abuild.sh` で同じことをすると 2 回で別の指紋（`1689b10a…` / `8d169554…`）になった。
 
