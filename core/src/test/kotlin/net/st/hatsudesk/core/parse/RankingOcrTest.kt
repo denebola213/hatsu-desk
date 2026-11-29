@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /**
  * [RankingOcr] のテスト。
  *
- * 6行フィクスチャは実機（Pixel 10 Pro / API 37）で撮った 1080×2410 の
+ * 6行フィクスチャは実機（API 37）で撮った 1080×2410 の
  * 画面Aのキャプチャ `20261129-112919-468.png` を
  * `tesseract -l jpn --psm 6`（5.5.0）でOCRした出力の verbatim。
  * 行帯は全幅・6分割で切り出した。画像自体はゲーム画面なので

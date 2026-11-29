@@ -10,9 +10,9 @@
 
 ## ビルド
 
-ビルド環境はコンテナ。ホスト（desktop）の rootless podman で動かし、都度起動する（常駐させない）。
+ビルド環境はコンテナ。ビルドホストの rootless podman で動かし、都度起動する（常駐させない）。
 
-Hermes 自身はコンテナの中で動いており、その内側に入れ子で podman を置くことはできない。実測で、`CapBnd` に `CAP_SYS_ADMIN` が無く（`0x800405fb`）、`/dev/fuse` も無いため、`unshare` で user namespace は作れても `mount /proc` が `Permission denied` になる。runc/crun はそこを必要とするので、podman を入れてもコンテナは起動しない。よって 1 段目のホストに置く。
+Hermes 自身はコンテナの中で動いており、その内側に入れ子で podman を置くことはできない。実測で、コンテナの権限に `CAP_SYS_ADMIN` が無く、`/dev/fuse` も無いため、`unshare` で user namespace は作れても `mount /proc` が `Permission denied` になる。runc/crun はそこを必要とするので、podman を入れてもコンテナは起動しない。よって 1 段目のホストに置く。
 
 ```bash
 scripts/abuild.sh                # assembleDebug
@@ -55,9 +55,8 @@ scripts/check-no-internet.sh --merged   # 通信権限の混入を落とす
 
 | 項目 | 値 |
 | --- | --- |
-| 機種 | Google Pixel 10 Pro（blazer） |
 | Android | API 37（17） |
 | 画面 | 1080x2410 |
-| 接続 | ワイヤレスデバッグ常時 ON、`adb connect 192.168.20.223:<接続ポート>` |
+| 接続 | ワイヤレスデバッグ常時 ON、`adb connect <端末のIP>:<接続ポート>` |
 
 接続ポートは再起動で変わる。ペアリングは端末ごとに1回だけ（鍵は `~/.android/adbkey`）。`adb pair` のペア用ポートと `adb connect` の接続用ポートは別物。

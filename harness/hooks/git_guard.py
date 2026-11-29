@@ -58,9 +58,30 @@ def tokenize(s):
         return s.split()
 
 
+REPO_ROOT = POLICY_PATH.parent.parent.parent
+PATH_KEYS = ("protected_repos", "tap_regions_source")
+
+
+def _path(v):
+    """$VAR を展開し、相対パスはリポジトリ直下として解決する。"""
+    s = os.path.expandvars(str(v))
+    return s if os.path.isabs(s) else str(REPO_ROOT / s)
+
+
 def load_policy():
     with open(POLICY_PATH, encoding="utf-8") as f:
-        return json.load(f)
+        policy = json.load(f)
+    # ローカルの絶対パスは git 管理外の policy.local.json に置く（install.sh が生成）
+    local = POLICY_PATH.with_name("policy.local.json")
+    if local.is_file():
+        with open(local, encoding="utf-8") as f:
+            policy.update(json.load(f))
+    for k in PATH_KEYS:
+        if k in policy:
+            policy[k] = [_path(v) for v in policy[k]] if isinstance(policy[k], list) else _path(policy[k])
+    for k, v in list(policy.get("tools", {}).items()):
+        policy["tools"][k] = _path(v)
+    return policy
 
 
 def git_current_branch(path):

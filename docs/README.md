@@ -2,8 +2,6 @@
 
 hatsu-desk の設計と ADR。**このディレクトリが正**で、変更は PR でレビューする。
 
-SilverBullet（notes.st-albireo.net）にも同じ内容の写しがある。読むのはどちらでもよいが、編集はここで行い、写しへは一方向に反映する。両方を手で直さない。
-
 ## 文書
 
 - [設計 v0.11](design/01-ranking-deck-viewer.md) — 現在の姿。上書きして育てる

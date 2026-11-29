@@ -6,7 +6,7 @@
 # 重複判定だけで、Activity も入力イベントも要らないから。
 # MediaProjection の同意と新しい画面の取得だけは人間が要る（それは層4）。
 #
-# 使い方（desktop 上で）:
+# 使い方（ビルドホスト上で）:
 #   bash scripts/verify-device.sh                 # 置かれている画像で読み取りを検査
 #   bash scripts/verify-device.sh /tmp/new.png    # 画像を置いてから検査
 #

@@ -1,16 +1,9 @@
 {
-  "_comment": "git_guard / adb_guard が読む。protected_repos の外では何も制限しない。",
-  "protected_repos": [
-    "/workspace/apps/hatsu-desk",
-    "/home/hermeswebui/.hermes/home/dev/hatsu-desk"
-  ],
+  "_comment": "git_guard / adb_guard が読む。protected_repos の外では何も制限しない。環境に依存する絶対パスは policy.local.json（git 管理外。install.sh が生成する）に置き、ここには書かない。$VAR は展開され、相対パスはリポジトリ直下として解決される。",
+  "protected_repos": ["$HERMES_HOME/dev/hatsu-desk"],
   "package": "net.st.hatsudesk",
   "review_marker": "<!-- agent-dev-org:review-approved -->",
-  "tools": {
-    "gh": "/home/hermeswebui/.hermes/home/.local/bin/gh",
-    "adb": "/home/hermeswebui/.hermes/home/opt/platform-tools/adb"
-  },
-  "tap_regions_source": "/workspace/apps/hatsu-desk/app/src/main/assets/regions.json",
+  "tap_regions_source": "app/src/main/assets/regions.json",
   "repos": [
     "denebola213/hatsu-desk"
   ]

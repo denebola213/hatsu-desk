@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 dir=$(cd "$(dirname "$0")" && pwd)
-H="${HERMES_HOME:-/home/hermeswebui/.hermes}"
+H="${HERMES_HOME:-$HOME/.hermes}"
 case "${GH_APP_PROFILE:-impl}" in
   review) envf=gh-review.env; key=gh-review.pem ;;
   *)      envf=gh-app.env;    key=gh-app.pem ;;
