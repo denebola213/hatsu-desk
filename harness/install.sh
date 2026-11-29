@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# harness を Hermes に取り付ける。リポジトリが正で、~/.hermes へは symlink で入れる。
+# harness を Hermes に取り付ける。リポジトリが正で、Hermes の data dir へは symlink で入れる。
 # 何度実行しても同じ状態になる。
+#
+#   使い方: harness/install.sh [HERMES_HOME]
+#
+# HERMES_HOME を省いた場合は $HERMES_HOME → $HOME/.hermes → $XDG_CONFIG_HOME/hermes の順に探す。
+# 見つからない場合は引数で渡す。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HARNESS="$REPO/harness"
 
 resolve_home() {
-  if [ -n "${HERMES_HOME:-}" ] && [ -f "$HERMES_HOME/config.yaml" ]; then
-    echo "$HERMES_HOME"; return
-  fi
-  for c in /home/hermeswebui/.hermes "$HOME/.hermes"; do
-    if [ -f "$c/config.yaml" ]; then echo "$c"; return; fi
+  for c in "${1:-}" "${HERMES_HOME:-}" "$HOME/.hermes" "${XDG_CONFIG_HOME:-$HOME/.config}/hermes"; do
+    if [ -n "$c" ] && [ -f "$c/config.yaml" ]; then echo "$c"; return; fi
   done
-  echo "HERMES_HOME を特定できない" >&2; exit 1
+  echo "HERMES_HOME を特定できない。引数か HERMES_HOME で渡す" >&2; exit 1
 }
-HH="$(resolve_home)"
+HH="$(resolve_home "${1:-}")"
 echo "repo=$REPO"
 echo "hermes_home=$HH"
 
@@ -31,6 +33,25 @@ ln -sfn "$HARNESS/hooks/policy.json" "$HH/agent-hooks/policy.json"
 # 2) スキル
 mkdir -p "$HH/skills/software-development"
 ln -sfn "$HARNESS/skills/agent-dev-org" "$HH/skills/software-development/agent-dev-org"
+
+# 3) ローカル専用の policy 上書き（git 管理外）。絶対パスはここにだけ書く
+LOCAL_POLICY="$HARNESS/hooks/policy.local.json"
+python3 - "$LOCAL_POLICY" "$REPO" "$HH" <<'PY'
+import json, os, shutil, sys
+out, repo, hh = sys.argv[1:4]
+home = os.path.join(hh, "home")
+policy = {
+    "protected_repos": [repo, os.path.join(home, "dev", "hatsu-desk")],
+    "tools": {
+        "gh": shutil.which("gh") or os.path.join(home, ".local", "bin", "gh"),
+        "adb": shutil.which("adb") or os.path.join(home, "opt", "platform-tools", "adb"),
+    },
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(policy, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+print("policy.local.json を書いた:", out)
+PY
 
 # 4) hooks ブロック（既にあれば触らない）
 if grep -q '^hooks:' "$HH/config.yaml"; then

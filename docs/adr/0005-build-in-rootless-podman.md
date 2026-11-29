@@ -18,7 +18,7 @@ runc/crun は `/proc` のマウントと pivot_root を必要とする。した�
 
 ## 決定
 
-1. ビルドコンテナは **SSH で届くホスト（desktop, 192.168.20.100）の rootless podman** で動かす。Hermes のコンテナには SDK を置かない。
+1. ビルドコンテナは **SSH で届くビルドホストの rootless podman** で動かす。Hermes のコンテナには SDK を置かない。
 2. **常駐させない。** 毎回 `podman run --rm` で起動し、`GRADLE_USER_HOME` だけ名前付きボリューム（`android-build-gradle`）に残す。
 3. イメージ定義はリポジトリの `container/Containerfile` に置き、版を全て固定する（cmdline-tools 23.0 を SHA-1、Gradle 9.6.0 を SHA-256、platform 36/37.0/37.2、build-tools 36.0.0/37.0.0）。
 4. adb は Hermes 側に置く。APK は scp で受け取る。
@@ -33,7 +33,7 @@ runc/crun は `/proc` のマウントと pivot_root を必要とする。した�
 
 - ビルドは SSH 越しなので対話的でない。`scripts/abuild.sh` をラッパーにする
 - イメージの更新は明示的な `podman build` が要る（自動では反映されない）。これは意図した挙動
-- desktop が落ちているとビルドできない。単一障害点だが、SDK を複数箇所に置くより良い
+- ビルドホスト が落ちているとビルドできない。単一障害点だが、SDK を複数箇所に置くより良い
 
 ## 戻す基準
 

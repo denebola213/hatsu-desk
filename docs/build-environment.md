@@ -4,7 +4,7 @@
 
 > v2 の変更: **常駐をやめ、`--rm` の都度起動にした**（ADR 0005）。v1 の「コンテナを常駐させて `podman exec` で駆動する」は誤っていた。イメージを AGP 9.5 / platform 37.2 に更新し、置き場をリポジトリへ移した。
 
-Android のビルド環境を Hermes のコンテナに入れず、desktop 上の専用イメージで動かす。Hermes 側からは SSH 越しに `podman run --rm` で駆動する。
+Android のビルド環境を Hermes のコンテナに入れず、ビルドホスト上の専用イメージで動かす。Hermes 側からは SSH 越しに `podman run --rm` で駆動する。
 
 ## なぜ入れ子にしないか（実測）
 
@@ -16,7 +16,7 @@ Hermes のコンテナ内でコンテナを動かす案は、条件が足りな�
 | ユーザー名前空間 | 作れる（`unshare(CLONE_NEWUSER\|CLONE_NEWNS\|CLONE_NEWPID)` が rc=0） |
 | `/proc` のマウント | **不可**（`unshare -Urpf --mount-proc` が `mount /proc failed: Permission denied`） |
 | `/dev/fuse` | 無い。fuse-overlayfs が使えず vfs 固定（レイヤを丸ごとコピー） |
-| 能力 | `CapEff=0`、`CapBnd=0x800405fb`（`CAP_SYS_ADMIN` を含まない）、seccomp フィルタ有効 |
+| 能力 | `CAP_SYS_ADMIN` を含まない（実測値は ADR 0005）。seccomp フィルタ有効 |
 | `sudo` | 通る。ただし bounding set に無い権限は得られない |
 
 runc/crun は `/proc` のマウントと pivot_root を必要とするので、podman を入れてもコンテナは起動しない。user namespace の作成だけは成功するため、`unshare` の rc だけを見て「可能」と判断してはいけない。
@@ -27,8 +27,8 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 
 | 項目 | 値 |
 | --- | --- |
-| ホスト | desktop（192.168.20.100:22022、46GB RAM、16 コア） |
-| ランタイム | podman 6.2.0（rootless、btrfs、1.1TB 空き） |
+| ホスト | ビルドホスト（SSH で届く Linux。podman と ADB を持つ） |
+| ランタイム | podman 6.2.0（rootless） |
 | イメージ | `localhost/android-build:agp9.5-sdk37` 1.46GB |
 | ベース | `debian:bookworm-slim` + OpenJDK 17.0.21 |
 | SDK | cmdline-tools 23.0.0、platform-tools 37.0.3、platforms android-36 / 37.0 / 37.2、build-tools 36.0.0 / 37.0.0 |
@@ -50,15 +50,15 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | `scripts/check-no-internet.sh` | `INTERNET` 権限の混入検査 |
 | `scripts/check-keystore-not-tracked.sh` | 署名鍵が git に入っていないことの検査（直接実行できる） |
 | `scripts/test-abuild-keystore-guard.sh` | 鍵置き場のガードと鍵の権限のテスト（podman 不要） |
-| desktop `~/containers/android-build/Containerfile` | ビルド時にリポジトリから複製した実体 |
-| desktop `~/.android/hatsu-desk/debug.keystore` | debug 署名鍵。**リポジトリの外**（下記） |
+| ビルドホスト `~/containers/android-build/Containerfile` | ビルド時にリポジトリから複製した実体 |
+| ビルドホスト `~/.android/hatsu-desk/debug.keystore` | debug 署名鍵。**リポジトリの外**（下記） |
 
-v1 では `/workspace/scratch/android-build/` に仮置きしていたが、リポジトリへ移した。環境の再現単位を git のコミットに合わせるため。
+v1 では作業ディレクトリに仮置きしていたが、リポジトリへ移した。環境の再現単位を git のコミットに合わせるため。
 
 ## 使い方
 
 ```bash
-# desktop 上で（Hermes からは ssh 越し）。Containerfile は container/ にある
+# ビルドホスト上で（Hermes からは ssh 越し）。Containerfile は container/ にある
 podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
 scripts/abuild.sh assembleDebug
 scripts/abuild.sh lint testDebugUnitTest
@@ -74,7 +74,7 @@ scripts/abuild.sh lint testDebugUnitTest
 
 | 項目 | 値 |
 | --- | --- |
-| 置き場 | desktop `~/.android/hatsu-desk/debug.keystore`（`ABUILD_KEYSTORE_DIR` で変更可） |
+| 置き場 | ビルドホスト `~/.android/hatsu-desk/debug.keystore`（`ABUILD_KEYSTORE_DIR` で変更可） |
 | コンテナ内の見え方 | `/root/.android/debug.keystore` |
 | 別名 | `androiddebugkey` |
 | パスワード（store / key） | `android` / `android` |
@@ -105,7 +105,7 @@ scripts/test-abuild-keystore-guard.sh     # 置き場のガードと権限
 
 ### 作る（初回だけ）
 
-`scripts/abuild.sh` が鍵の有無を見て、無ければ同じイメージの中で `keytool` で作る。手でやりたい場合・鍵を作り直したい場合は次を desktop で実行する（既存の鍵は上書きされるので、消す前に `cp` で退避する）。
+`scripts/abuild.sh` が鍵の有無を見て、無ければ同じイメージの中で `keytool` で作る。手でやりたい場合・鍵を作り直したい場合は次を ビルドホスト で実行する（既存の鍵は上書きされるので、消す前に `cp` で退避する）。
 
 ```bash
 mkdir -p ~/.android/hatsu-desk && chmod 700 ~/.android/hatsu-desk
@@ -132,8 +132,8 @@ podman run --rm -v "$HOME/.android/hatsu-desk:/root/.android:Z" \
 
 1. **既存の鍵を配る（推奨・端末のデータが残る）**
    ```bash
-   # 既存の desktop から
-   scp desktop:~/.android/hatsu-desk/debug.keystore /tmp/debug.keystore
+   # 既存のビルドホストから
+   scp <ビルドホスト>:~/.android/hatsu-desk/debug.keystore /tmp/debug.keystore
    # 新しいマシンで
    mkdir -p ~/.android/hatsu-desk && chmod 700 ~/.android/hatsu-desk
    install -m 600 /tmp/debug.keystore ~/.android/hatsu-desk/debug.keystore
@@ -184,5 +184,5 @@ app/build/outputs/apk/debug/app-debug.apk  13M
 - **`compileSdk = 37` は `android-37.0` を指す。** compose 1.13 は 37.1 以上を要求するので `compileSdkMinor = 2` を併記する
 - Gradle はイメージにも入れてある（wrapper 生成とフォールバック用）。プロジェクトでは wrapper を使う
 - `sdkmanager` は「Android CLI へ移行せよ」という警告を出す。動作に影響はない
-- rootless podman なので、コンテナ内の root はホストの `denebola213` に写像される
-- desktop が落ちているとビルドできない。単一障害点だが、SDK を複数箇所に置くより良い
+- rootless podman なので、コンテナ内の root はホストの一般ユーザーに写像される
+- ビルドホスト が落ちているとビルドできない。単一障害点だが、SDK を複数箇所に置くより良い

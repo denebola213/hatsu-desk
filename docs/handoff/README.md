@@ -8,7 +8,7 @@
 | --- | --- |
 | main | `86ee096`（PR #28 まで squash 済み） |
 | テスト | **189件**（`:core` 46 / `:app` 143）failures 0 errors 0 skipped 0 |
-| 実機 | Pixel 10 Pro / API 37 / 1080×2410。無線 `192.168.20.223:34675`、USB `58081FDCH001DK`（**同じ端末が2経路で見える**） |
+| 実機 | API 37 / 1080×2410 の1台。無線と USB の2経路で見える（同時接続は不可） |
 | 実機で確認済み | 画面Aの6行読み取り（26,547 / 26,342 / 26,216 / 26,201 / 26,197 / 25,950）、保存6件、同じ画像の再保存は重複6件、ロック中でも instrumentation が通る |
 | APK | 22,357,467 bytes（Tesseract arm64 で +8.75MiB）、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
 | open の Issue | なし（M2 用に1本立てる。下書きは `docs/handoff/m2-issue.md`） |
@@ -23,7 +23,7 @@ M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り�
 | 0002 | 録画＋オーバーレイの取得ボタン | 取り込み経路 |
 | 0003 | 集計は「サポートの組み合わせ」で見る（単体採用率は使わない） | M5 の集計設計 |
 | 0004 | 保存は文書指向（JSON をファイルに置く） | `:core` のストア |
-| 0005 | ビルドは rootless podman のコンテナ | desktop の `scripts/abuild.sh` |
+| 0005 | ビルドは rootless podman のコンテナ | ビルドホストの `scripts/abuild.sh` |
 | 0006 | 評価点は「観測値」として持つ | `run.eval_point` |
 | 0007 | `:core` と `:app` を分ける | テストの層 |
 | **0008** | ~~ML Kit の日本語 bundled~~ → **0013 で置換**。ADR 0008 は履歴として読むだけ | — |
@@ -43,14 +43,14 @@ M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り�
 
 ## 4. 開発の回し方
 
-**ビルドは必ず desktop で。** エージェントのコンテナに JDK・SDK・podman・adb は無い。
+**ビルドは必ずビルドホストで。** エージェントのコンテナに JDK・SDK・podman・adb は無い。
 
 ```bash
 # 1) 送る
-rsync -az --delete -e 'ssh -F /home/hermeswebui/.hermes/home/.ssh/config' \
-  --exclude .git --exclude build --exclude .gradle --exclude .kotlin ./ desktop:hz-work/
+rsync -az --delete \
+  --exclude .git --exclude build --exclude .gradle --exclude .kotlin ./ <ビルドホスト>:hz-work/
 # 2) ビルド・テスト
-ssh -F /home/hermeswebui/.hermes/home/.ssh/config desktop \
+ssh <ビルドホスト> \
   'cd ~/hz-work && bash scripts/abuild.sh :core:test :app:testDebugUnitTest --rerun-tasks'
 # 3) 件数は stdout ではなくレポートから数える
 #    */build/test-results/*/*.xml の tests / failures / errors / skipped を合計
@@ -60,12 +60,11 @@ ssh -F /home/hermeswebui/.hermes/home/.ssh/config desktop \
 - **`.so` を触る変更は `assembleDebug` を流し直す。** 単体テストは APK を作らないので、古い APK を入れて測る事故が起きる（実測あり）
 - push は GitHub App の token を `http.extraheader` で直接付ける:
   ```bash
-  TOK=$(printf 'protocol=https\nhost=github.com\n\n' | /home/hermeswebui/.hermes/bin/git-credential-app.sh get | sed -n 's/password=//p')
+  TOK=$(printf 'protocol=https\nhost=github.com\n\n' | harness/tools/git-credential-app.sh get | sed -n 's/password=//p')
   AUTH=$(printf 'x-access-token:%s' "$TOK" | base64 -w0)
   git -c http.extraheader="Authorization: Basic $AUTH" push origin HEAD:<branch>
   ```
 - **PR は main へ。Approve はレビュー用 App、squash は実装用 App**（`GH_APP_PROFILE=review|impl` で `harness/tools/gh` を呼ぶ）。ブランチ保護で 1 approve が要る
-- モデルの割り当ては `/home/hermeswebui/.hermes/bin/tier.py`（`design` / `impl` = `muse-spark-1.3-contributor` @ opencode-go、`kimi`、`deepseek`、`muse`）
 
 ## 5. 検証（ロック解除なしで回す）
 
@@ -73,9 +72,9 @@ ssh -F /home/hermeswebui/.hermes/home/.ssh/config desktop \
 
 | 層 | 走る場所 | 何を確かめる | コマンド |
 | --- | --- | --- | --- |
-| 1 | desktop の JVM | 解析・重複キー・取り込み・画素計算・状態遷移 | `bash scripts/abuild.sh :core:test :app:testDebugUnitTest` |
-| 2 | desktop の Tesseract CLI | 行帯と文字候補の当たり | 画像を切って `tesseract x.png - -l jpn --psm 7 -c tessedit_char_whitelist=…` |
-| 3 | 端末（Activity なし） | native Tesseract・学習データの SHA-256・実 PNG の読み取り・取り込み | `DEVICE=192.168.20.223:34675 bash scripts/verify-device.sh /tmp/x.png` |
+| 1 | ビルドホストの JVM | 解析・重複キー・取り込み・画素計算・状態遷移 | `bash scripts/abuild.sh :core:test :app:testDebugUnitTest` |
+| 2 | ビルドホストの Tesseract CLI | 行帯と文字候補の当たり | 画像を切って `tesseract x.png - -l jpn --psm 7 -c tessedit_char_whitelist=…` |
+| 3 | 端末（Activity なし） | native Tesseract・学習データの SHA-256・実 PNG の読み取り・取り込み | `DEVICE=<端末のIP>:<接続ポート> bash scripts/verify-device.sh /tmp/x.png` |
 | 4 | 端末で人間 | 投影の同意、新しい画面の撮影、見た目 | — |
 
 層3は `am instrument` を直接叩くので**ロック画面が出ていても走る**（実測: `isKeyguardShowing=true` で 4件 0.41秒）。結果は `files/headless-report.txt` に原文と解析結果を書く。
@@ -117,13 +116,13 @@ ssh -F /home/hermeswebui/.hermes/home/.ssh/config desktop \
 
 ## 8. ブランチと作業ツリーの棚卸し
 
-- **作業ツリーは main の1つだけ**にした（`/workspace/apps/hatsu-desk`）。以前の検証用ツリー13個は削除済み
+- **作業ツリーは main の1つだけ**にした。以前の検証用ツリー13個は削除済み
 - **リモートに残っているブランチは歴史**（squash 済みの `feat/*` `docs/*` `m1/*` `harness/*`、計測用の `spike/mlkit-size` `spike/tesseract-size`）。消しても内容は main にあるが、`spike/*` は実測の証跡なので残してある
 - 新しく切るときは `origin/main` から。**作業ブランチ名は `feat/m2-<内容>`**
 
 ## 9. 次の一手（M2 の順序）
 
-1. **行帯の自動検出**から。`pt` を伴う数字の並びを探して6行の帯を決める。検証は層1（縮小画像を JVM に食わせる）と層2（desktop の Tesseract）で回せるので、**端末を触らずに反復できる**
+1. **行帯の自動検出**から。`pt` を伴う数字の並びを探して6行の帯を決める。検証は層1（縮小画像を JVM に食わせる）と層2（ビルドホストの Tesseract）で回せるので、**端末を触らずに反復できる**
 2. **グレード**。アイコン領域を別に切り出して、テンプレート一致か pHash。ここで M2 のアイコン照合の道具（正規化・pHash）を先に作ってしまう
 3. **画面B**。パラメータ3値 → 編成のタイル切り出し → 照合 → 未取得の検出
 4. 各段で `verify-device.sh` に項目を足し、**層3で回る形を崩さない**

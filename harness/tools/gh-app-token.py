@@ -66,7 +66,7 @@ def main() -> None:
     inst_id = os.environ.get("GH_APP_INSTALLATION_ID")
     key_path = os.environ.get(
         "GH_APP_KEY",
-        os.path.join(os.environ.get("HERMES_HOME", "/home/hermeswebui/.hermes"), "secrets", "gh-app.pem"),
+        os.path.join(os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes"), "secrets", "gh-app.pem"),
     )
     if not app_id or not inst_id:
         print("GH_APP_ID と GH_APP_INSTALLATION_ID を設定する", file=sys.stderr)
