@@ -36,7 +36,7 @@ class RankingOcrTest {
 
     @Test
     fun `実画面の6行が期待の評価点と順位になる`() {
-        val rows = RankingOcr.parseRows(screenALines)
+        val rows = RankingOcr.parseRows(1, screenALines)
 
         assertEquals(6, rows.size)
         assertEquals(expectedPoints, rows.map { it.evalPoint })
@@ -47,7 +47,7 @@ class RankingOcrTest {
     fun `実画面の6行はグレードが読めないので不明になる`() {
         // 3行目の `SS` は光沢アイコンの欠片で S4/SS+ のどちらにも寄る。
         // 推測で埋めず null にする。
-        val rows = RankingOcr.parseRows(screenALines)
+        val rows = RankingOcr.parseRows(1, screenALines)
 
         assertTrue(rows.all { it.grade == null })
     }
@@ -72,8 +72,16 @@ class RankingOcrTest {
         assertEquals(26342, RankingOcr.parseEvalPoint("26.342pt"))
         assertEquals(26197, RankingOcr.parseEvalPoint("26,197pi"))
         assertEquals(25950, RankingOcr.parseEvalPoint("25.950pt"))
-        // 縦棒が `1` に化けた6桁は先頭を落とす（5桁しか出ないゲームの約束）。
-        assertEquals(26216, RankingOcr.parseEvalPoint("126.216pt"))
+    }
+
+    @Test
+    fun `6桁の評価点は縦棒の誤読かもしれないので不明にして歪めない`() {
+        // `126.216pt` は `|26,216pt` の縦棒が `1` に化けた誤読の可能性が高いが、
+        // 先頭を落として 26216 と決め打ちすると、万が一本物の6桁だった場合に
+        // 値を静かに歪める。推測せず null（不明）にして集計側に除外させる。
+        // このゲームの評価点は S5 帯の上限でも5桁（10万未満）に収まる。
+        assertNull(RankingOcr.parseEvalPoint("126.216pt"))
+        assertNull(RankingOcr.parseEvalPoint("123,456pt"))
     }
 
     @Test
@@ -84,11 +92,29 @@ class RankingOcrTest {
             screenALines[2],
         )
 
-        val rows = RankingOcr.parseRows(lines)
+        val rows = RankingOcr.parseRows(1, lines)
 
         assertEquals(2, rows.size)
-        // 順位は画面上の位置のまま（詰めない）。
+        // 順位は画面上の位置のまま（詰めない）。2行目が読めなくても
+        // 3行目の入力は rank=3 のまま残る。フィルタ後の位置（1, 2）ではない。
         assertEquals(listOf(1, 3), rows.map { it.rank })
+        assertEquals(listOf(26547, 26216), rows.map { it.evalPoint })
+    }
+
+    @Test
+    fun `順位は配列の位置ではなく開始順位からの通し番号になる`() {
+        // 2ページ目（11位始まり）の3行のうち2行目が読めない場合。
+        // 配列の位置（1, 2）ではなく、開始順位起点の 11, 13 になる。
+        val lines = listOf(
+            screenALines[0],
+            "詳細履歴\n圏外\nランキング情報がまだありません",
+            screenALines[2],
+        )
+
+        val rows = RankingOcr.parseRows(11, lines)
+
+        assertEquals(2, rows.size)
+        assertEquals(listOf(11, 13), rows.map { it.rank })
         assertEquals(listOf(26547, 26216), rows.map { it.evalPoint })
     }
 

@@ -52,12 +52,18 @@ object RankingOcr {
     }
 
     /**
-     * OCR の生テキスト（全画面の行の配列）→ [RankingRow] のリスト。
+     * OCR の生テキスト（画面上の連続した行の配列）→ [RankingRow] のリスト。
      *
-     * 順位は配列の位置で付ける（先頭行=1位）。読めない行はスキップする。
+     * 順位は配列の位置からは決めない。呼び出し側がこの配列の先頭行の順位を
+     * [firstRank] で渡し、各行の順位は `firstRank + index` で決まる。
+     * 読めない行はスキップするが、後続の行の順位は詰めない
+     *（例: 先頭順位1位の3行のうち2行目が読めなければ、結果の順位は 1, 3）。
+     *
+     * 背景: 配列の先頭が何位かはこの関数には分からない（ページングや部分読みで
+     * 先頭が1位とは限らない）。`firstRank` を必須にして、呼び出し側に宣言させる。
      */
-    fun parseRows(lines: List<String>): List<RankingRow> =
-        lines.mapIndexedNotNull { index, line -> parseRow(index + 1, line) }
+    fun parseRows(firstRank: Int, lines: List<String>): List<RankingRow> =
+        lines.mapIndexedNotNull { index, line -> parseRow(firstRank + index, line) }
 
     /**
      * 評価点を抜く。pt っぽい接尾辞の直前の数値片を拾い、
@@ -76,9 +82,13 @@ object RankingOcr {
             .filter { it.isDigit() }
         val fixed = when {
             digits.length == 5 -> digits
-            // `|26,216pt` の縦棒が `1` に化けた `126.216pt` の吸収。
-            // 6桁の評価点はこのゲームに出ない（上限 S5 帯でも5桁）。
-            digits.length == 6 && digits.startsWith("1") -> digits.drop(1)
+            // 6桁は null（不明）で返す。このゲームの評価点は S5 帯の上限でも
+            // 5桁（10万未満）に収まるため、6桁は `|26,216pt` の縦棒が `1` に
+            // 化けた `126.216pt` のような OCR の誤読としか考えられない。
+            // 先頭の `1` を落として 5桁に直すこともできるが、それが誤読でない
+            // 本物の6桁だった場合に値を静かに歪めてしまう。推測で埋めず、
+            // null にして集計側に除外させる（このファイル先頭の約束どおり）。
+            digits.length == 6 -> return null
             else -> return null
         }
         return fixed.toIntOrNull()
@@ -179,9 +189,12 @@ object RankingOcr {
  *
  * 取れなかった値は null（「不明」）。0 で埋めない。
  * **プレイヤー名のフィールドは無い**（ADR 0013）。
+ * アイドル（どの子のランキングか）のフィールドも無い。アイドルは行ではなく
+ * ランキングの文脈で決まる値で、`ranking_id` の側が持つ。行に持たせると
+ * 同じ画面の全行に同じ値が重複し、食い違いの元になるので持たせない。
  */
 data class RankingRow(
-    /** 順位。画面上の位置から付く（1始まり）。 */
+    /** 順位。呼び出し側が画面上の位置から付ける（[RankingOcr.parseRows] の firstRank 起点）。 */
     val rank: Int,
     /** 評価点（Pt）。不明は null。 */
     val evalPoint: Int?,
