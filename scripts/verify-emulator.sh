@@ -7,6 +7,9 @@
 #   ABUILD_FIXTURE=/path/on/build-host/headless.png scripts/verify-emulator.sh
 #       → 画像を渡すと読み取りまで検査する。パスは**ビルドホスト上のもの**
 #         （リポジトリには置かない）
+#       注意: 評価点の列が `26,547pt` のように pt を伴う画像でないと、
+#       OCR が数字を読めても RankingOcr.parseRows が行を作れず赤になる（実測）。
+#       合成画像を作るときは pt を入れる。実キャプチャは元から入っている。
 #
 # 前提: ビルドホストに /dev/kvm があり、エミュレータのイメージがビルド済み。
 #   podman build -t localhost/android-emulator:api37-x86_64 container/emulator/
