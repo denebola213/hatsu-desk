@@ -50,7 +50,18 @@ bash "$PROJ/scripts/abuild.sh" :app:assembleDebug :app:assembleDebugAndroidTest 
 CMD=(podman run --rm --device /dev/kvm -e "API=$API"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/debug/app-debug.apk:/work/app-debug.apk:Z"
      -v "$RHOME/$REMOTE_DIR/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk:/work/app-debug-androidTest.apk:Z")
-[[ -n "$FIXTURE" ]] && CMD+=(-v "$FIXTURE:/work/headless.png:ro,Z")
+# フィクスチャは**ビルドホスト上のパス**。~ は据え置くと podman がボリューム名として
+# 解釈して落ちる（実測）。リモートのホームに展開し、存在も先に確かめる。
+if [[ -n "$FIXTURE" ]]; then
+  FIXTURE="${FIXTURE/#\~/$RHOME}"
+  if [[ "$HOST" == "local" ]]; then
+    [[ -f "$FIXTURE" ]] || { echo "フィクスチャが無い: $FIXTURE" >&2; exit 2; }
+  else
+    run_remote "test -f $(printf '%q' "$FIXTURE")" \
+      || { echo "ビルドホストにフィクスチャが無い: $FIXTURE" >&2; exit 2; }
+  fi
+  CMD+=(-v "$FIXTURE:/work/headless.png:ro,Z")
+fi
 CMD+=("$IMAGE")
 
 if [[ "$HOST" == "local" ]]; then
