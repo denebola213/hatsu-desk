@@ -85,7 +85,7 @@ for img in "$WORK"/*.png "$WORK"/screens/*.png; do
 done
 
 echo "== 計測（UI なし）"
-adb shell run-as "$PKG" rm -f files/headless-report.txt files/deck-report.txt || true
+adb shell run-as "$PKG" rm -f files/headless-report.txt files/deck-report.txt files/rankingA-report.txt || true
 OUT=/tmp/verify-instrument.log
 # am instrument は失敗しても終了コード 0 のことがある。標準出力の文字列で判定する。
 adb shell am instrument -w -e class "$PKG.ocr.OcrHeadlessTest,$PKG.ocr.ScreenBTest,$PKG.ocr.ScreenBDeckTest" "$RUNNER" 2>&1 | tee "$OUT" | tail -6
@@ -95,6 +95,8 @@ ROWS=$(printf '%s\n' "$REPORT" | grep -c '^row rank=' || true)
 [[ -n "$REPORT" ]] && printf '%s\n' "$REPORT" | head -12
 DECK=$(adb shell run-as "$PKG" cat files/deck-report.txt 2>/dev/null || true)
 [[ -n "$DECK" ]] && printf '%s\n' "$DECK"
+RANKA=$(adb shell run-as "$PKG" cat files/rankingA-report.txt 2>/dev/null || true)
+[[ -n "$RANKA" ]] && printf '%s\n' "$RANKA"
 
 if grep -qE 'INSTRUMENTATION_FAILED|FAILURES!!!|^FAILED' "$OUT"; then
   # 失敗の理由は tail で切られて消える。落ちたテスト名と例外の頭だけを出す
