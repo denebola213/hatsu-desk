@@ -179,6 +179,43 @@ object TesseractOcr {
         }
     }
 
+    /** 数字だけを読むときの候補。画面B のパラメータ・体力に使う。 */
+    internal const val DIGITS_CHARS = "0123456789"
+
+    /**
+     * 帯を1つ切り出して数字として読む。連続した数字以外は捨てる。
+     *
+     * 画面B のパラメータは「1810」のような4桁の整数で、`+` や `pt` は付かない。
+     * 読めなかった（数字が1つも無い）ときは null を返す。**0 で埋めない**のは、
+     * 未取得と「0 という値」を取り違えないため。
+     *
+     * 拡大はしない（実測: 等倍が最も安定。2倍で `2883` が `52883` になる）。
+     */
+    fun readDigits(
+        assets: android.content.res.AssetManager,
+        filesDir: File,
+        source: Bitmap,
+        rect: PixelRect,
+    ): Int? {
+        if (rect.width < 8 || rect.height < 8) return null
+        val dataPath = TesseractDataSetup.ensureInstalled(assets, filesDir)
+        val api = TesseractDataSetup.newApi(dataPath)
+        val crop = Bitmap.createBitmap(source, rect.x, rect.y, rect.width, rect.height)
+        return try {
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+            api.setVariable("tessedit_char_whitelist", DIGITS_CHARS)
+            api.setImage(crop)
+            val text = api.utF8Text.orEmpty()
+            val digits = text.filter { it in '0'..'9' }
+            if (digits.isEmpty()) null else digits.toIntOrNull()
+        } catch (error: RuntimeException) {
+            null
+        } finally {
+            api.clear()
+            crop.recycle()
+        }
+    }
+
     /**
      * 行帯ごとに読み取る。戻り値は行帯と1対1の生テキスト（読めなかった行は空文字のまま残す）。
      * 順位は呼び出し側が `firstRank + index` で付けるので、ここでは詰めない

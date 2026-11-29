@@ -219,6 +219,101 @@ fun toPixelRect(band: RowBand, imageWidth: Int, imageHeight: Int): PixelRect? {
 }
 
 /**
+ * 画面B（プロデュース履歴の詳細）の読み取り領域。
+ *
+ * 実測は 1080×2340 の実キャプチャ `学マス_ランキング詳細画面.jpg`（2026-11-29）。
+ * 画面A とは縦横比が違う（2410 ではなく 2340）ので、[RegionTemplate] とは別に持つ。
+ *
+ * - [params]: Vo / Da / Vi の**数値**を読む帯。順に左から並ぶ。
+ * - [hp]: 体力の数値。
+ * - [total]: チャレンジPアイテムの合計（`+90`）。読めなければ null でよい。
+ *
+ * 帯は 1080×2340 の比率で持つ。画面B は 1 枚撮れば足りる（スクロールしない位置に
+ * パラメータと体力がある）ので、画面A のような自動検出は持たない。
+ */
+@Serializable
+data class ScreenTemplate(
+    val screen: String = "B",
+    val referenceWidth: Int = 1080,
+    val referenceHeight: Int = 2340,
+    val params: List<RowBand> = emptyList(),
+    val hp: RowBand? = null,
+    val total: RowBand? = null,
+)
+
+/** 画面B の読み取り結果。読めなかった値は null（0 で埋めない）。 */
+data class ScreenRead(
+    val vo: Int? = null,
+    val da: Int? = null,
+    val vi: Int? = null,
+    val hp: Int? = null,
+    val total: Int? = null,
+    /** 読めた帯の数。未取得の検出（画面B で何が取れたか）に使う。 */
+    val readCount: Int = listOf(vo, da, vi, hp).count { it != null },
+)
+
+/**
+ * 画面B の既定値。実画面 1080×2340 で測った画素を比率にしたもの。
+ *
+ * パラメータの文字の高さは約 34px、数字4桁で幅 91px。左右に 20px の余白を取ると
+ * **等倍で 4 値とも読める**（拡大すると `2883` が `52883` になる）。
+ */
+fun defaultScreenTemplate(): ScreenTemplate {
+    fun band(x: Int, y: Int, w: Int, h: Int) = RowBand(
+        x = x.toDouble() / 1080,
+        y = y.toDouble() / 2340,
+        width = w.toDouble() / 1080,
+        height = h.toDouble() / 2340,
+    )
+    return ScreenTemplate(
+        params = listOf(
+            band(300, 766, 200, 46), // Vo: 1810
+            band(520, 766, 200, 46), // Da: 2883
+            band(740, 766, 200, 46), // Vi: 1740
+        ),
+        hp = band(940, 795, 120, 46), // 38
+        total = band(640, 1100, 220, 60), // 合計 +90（未実測、要調整）
+    )
+}
+
+
+/**
+ * 画面B の読み取りを実行し、name ごとの結果を返す。
+ *
+ * 画面A と違い、**拡大しない**。実測でパラメータの数字は等倍が最も安定し、
+ * 2倍以上にすると `2883` が `52883` になる（数字の間の隙間が背景と混ざる）。
+ * 文字の高さは 34px あり、画面A の評価点（45px）と同程度なので等倍で足りる。
+ */
+fun readScreenB(
+    assets: android.content.res.AssetManager,
+    filesDir: File,
+    image: File,
+    template: ScreenTemplate = defaultScreenTemplate(),
+): ScreenRead {
+    val bitmap = android.graphics.BitmapFactory.decodeFile(image.absolutePath) ?: return ScreenRead()
+    try {
+        val w = bitmap.width
+        val h = bitmap.height
+        fun read(band: RowBand?): Int? {
+            if (band == null) return null
+            val rect = toPixelRect(band, w, h) ?: return null
+            if (rect.width < 8 || rect.height < 8) return null
+            return TesseractOcr.readDigits(assets, filesDir, bitmap, rect)
+        }
+        val params = template.params.map { read(it) }
+        return ScreenRead(
+            vo = params.getOrNull(0),
+            da = params.getOrNull(1),
+            vi = params.getOrNull(2),
+            hp = read(template.hp),
+            total = read(template.total),
+        )
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/**
  * 定義を読む。無ければ既定値を書いて返す。
  * 壊れていて読めないときは既定値を返し、ファイルは残す（利用者が直した値を消さない）。
  */
