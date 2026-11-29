@@ -73,7 +73,11 @@ fun defaultTemplate(): RegionTemplate {
 
 /**
  * 行帯を画素矩形にする。画像の外にはみ出したら中に収める。
- * 潰れた矩形（幅・高さが1px未満）は null（その行は読まない）。
+ *
+ * 幅・高さは最低 1px を確保する（`coerceIn` の下限が `x + 1` / `y + 1`）ので、
+ * ここが null を返すのは画像サイズが 0 以下のときだけ。潰れた帯は
+ * 「読まない」のではなく「1px で読む」になる。帯が小さすぎる場合は
+ * `regions.json` を直す前提（設計 §6.1）。
  */
 fun toPixelRect(band: RowBand, imageWidth: Int, imageHeight: Int): PixelRect? {
     if (imageWidth <= 0 || imageHeight <= 0) return null
