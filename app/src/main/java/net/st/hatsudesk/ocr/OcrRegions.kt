@@ -272,7 +272,9 @@ fun defaultScreenTemplate(): ScreenTemplate {
     return ScreenTemplate(
         params = listOf(
             band(300, 766, 200, 46), // Vo: 1810
-            band(520, 766, 200, 46), // Da: 2883（帯の左端の見直しは別PR fix/m2-da-band で扱う）
+            band(541, 766, 129, 46), // Da: 2883（#40 の 520..720 は左の「SS+」の「+」
+            // （x 520..539）が入り Tesseract が「5」と誤読して 52883 になる。
+            // 層3e で実測：520→52883、541→2883。右端も隣の「S」を避けて 670 で切る）
             band(740, 766, 200, 46), // Vi: 1740
         ),
         hp = band(940, 795, 120, 46), // 38
