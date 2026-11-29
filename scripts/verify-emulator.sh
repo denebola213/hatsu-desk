@@ -25,7 +25,23 @@ REMOTE_DIR="${ABUILD_REMOTE_DIR:-hz-work}"
 SSH_CONFIG="${ABUILD_SSH_CONFIG:-$HOME/.ssh/config}"
 IMAGE="${ABUILD_EMULATOR_IMAGE:-localhost/android-emulator:api37-x86_64}"
 API="${API:-37.0}"
-FIXTURE="${ABUILD_FIXTURE:-${HERMES_HOME:-$HOME/.hermes}/fixtures/hatsu-desk/headless.png}"
+# 実画像の置き場。Hermes の data dir 配下で別管理し、リポジトリには置かない。
+# HOME が data dir の中にある配置（HOME=$HERMES_HOME/home）でも当たるよう候補を辿る。
+resolve_fixture() {
+  local c
+  for c in "${HERMES_HOME:-}/fixtures/hatsu-desk/headless.png" \
+           "$HOME/.hermes/fixtures/hatsu-desk/headless.png" \
+           "$(dirname "$HOME")/.hermes/fixtures/hatsu-desk/headless.png"; do
+    [[ -n "$c" && -f "$c" ]] && { printf '%s\n' "$c"; return 0; }
+  done
+  return 1
+}
+# 明示された値は上書きしない（間違ったパスを黙って既定で埋めない）
+if [[ -n "${ABUILD_FIXTURE:-}" ]]; then
+  FIXTURE="$ABUILD_FIXTURE"
+else
+  FIXTURE="$(resolve_fixture || true)"
+fi
 REMOTE_FIXTURE_DIR="${ABUILD_FIXTURE_REMOTE_DIR:-hz-fixtures}"
 ABIS="${ABUILD_ABIS:-arm64-v8a,x86_64}"
 
