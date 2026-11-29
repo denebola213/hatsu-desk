@@ -55,7 +55,9 @@ internal val gradeJsonForTest = Json {
 data class IconFeature(val hash: Long, val histogram: DoubleArray?) {
     fun toTemplate(grade: String): GradeTemplate = GradeTemplate(
         grade = grade,
-        hashHex = hash.toString(16),
+        // 符号なしで書く（`toString(16)` は負の hash を "-1..." のように書き、
+        // 読み側の `parseUnsignedLong` が NumberFormatException で落ちる）。
+        hashHex = java.lang.Long.toUnsignedString(hash, 16),
         histogram = histogram?.toList() ?: emptyList(),
     )
 }
@@ -129,7 +131,11 @@ object GradeRecognizer {
 
     /** テスト用: 辞書を直接組み立てる（`hashHex` の往復を挟まない）。 */
     internal fun dictionaryOf(recogniser: List<Pair<String, Long>>): GradeDictionary =
-        GradeDictionary(templates = recogniser.map { (grade, hash) -> GradeTemplate(grade, hash.toString(16)) })
+        GradeDictionary(
+            templates = recogniser.map { (grade, hash) ->
+                GradeTemplate(grade, java.lang.Long.toUnsignedString(hash, 16))
+            },
+        )
 
     /**
      * 16進の文字列 → 64bit。**[符号なし]**で読む。

@@ -39,7 +39,7 @@ class GradeDictionaryTest {
         dict = GradeRecognizer.add(dict, feature(0x1111), "S4")
         dict = GradeRecognizer.add(dict, feature(0x2222), "S4")
         assertEquals(1, dict.templates.size)
-        assertEquals(0x2222L.toString(16), dict.templates[0].hashHex)
+        assertEquals(java.lang.Long.toUnsignedString(0x2222L, 16), dict.templates[0].hashHex)
         assertEquals(2, dict.templates[0].samples)
     }
 
@@ -62,6 +62,28 @@ class GradeDictionaryTest {
         assertNotNull(read)
         assertEquals("S4", read.accepted)
         assertEquals(listOf("S4"), read.candidates)
+    }
+
+    /**
+     * 最上位ビットが立った（負になる）hash でも辞書の往復が壊れないこと。
+     *
+     * `toString(16)` は負値を `-1...` と書くので、読み側の `parseUnsignedLong` が
+     * NumberFormatException で落ちる。実データ（S3 の ROI）で負の hash が出ているため、
+     * 偶然通っていただけの状態をテストで固定する。
+     */
+    @Test
+    fun negativeHashSurvivesTheDictionaryRoundTrip() {
+        val negative = -0x7BDFFEABDFEC87F8L // 層3e で実際に出た S3 の値
+        assertTrue("テストの前提: 負の hash であること", negative < 0)
+
+        val feature = GradeRecognizer.featureOf(iconHash = negative, histogram = null)
+        val written = feature.toTemplate("S3")
+        assertTrue("符号を付けて書いていない: ${written.hashHex}", !written.hashHex.startsWith("-"))
+
+        val dict = GradeDictionary(templates = listOf(written))
+        val read = GradeRecognizer.recogniseWith(feature, dict)
+        assertNotNull("負の hash で往復が壊れた", read)
+        assertEquals("S3", read.accepted)
     }
 
     @Test

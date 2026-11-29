@@ -227,6 +227,8 @@ fun toPixelRect(band: RowBand, imageWidth: Int, imageHeight: Int): PixelRect? {
  * - [params]: Vo / Da / Vi の**数値**を読む帯。順に左から並ぶ。
  * - [hp]: 体力の数値。
  * - [total]: チャレンジPアイテムの合計（`+90`）。読めなければ null でよい。
+ * - [supports]: 編成サポート6枠（順に S1..S6）。2列×3行、全枠 288×162。
+ * - [memories]: 編成メモリー4枠（順に M1..M4）。縦1列、全枠 227×128。
  *
  * 帯は 1080×2340 の比率で持つ。画面B は 1 枚撮れば足りる（スクロールしない位置に
  * パラメータと体力がある）ので、画面A のような自動検出は持たない。
@@ -239,6 +241,8 @@ data class ScreenTemplate(
     val params: List<RowBand> = emptyList(),
     val hp: RowBand? = null,
     val total: RowBand? = null,
+    val supports: List<RowBand> = emptyList(),
+    val memories: List<RowBand> = emptyList(),
 )
 
 /** 画面B の読み取り結果。読めなかった値は null（0 で埋めない）。 */
@@ -268,14 +272,121 @@ fun defaultScreenTemplate(): ScreenTemplate {
     return ScreenTemplate(
         params = listOf(
             band(300, 766, 200, 46), // Vo: 1810
-            band(520, 766, 200, 46), // Da: 2883
+            band(520, 766, 200, 46), // Da: 2883（帯の左端の見直しは別PR fix/m2-da-band で扱う）
             band(740, 766, 200, 46), // Vi: 1740
         ),
         hp = band(940, 795, 120, 46), // 38
         total = band(640, 1100, 220, 60), // 合計 +90（未実測、要調整）
+        // 編成サポート6枠。Issue #41 の実測（1080×2340 の画素）。
+        // 2列×3行、全枠 288×162。順に S1..S6。
+        supports = listOf(
+            band(88, 1050, 288, 162), // S1（1行1列）
+            band(392, 1050, 288, 162), // S2（1行2列）
+            band(88, 1232, 288, 162), // S3（2行1列）
+            band(392, 1232, 288, 162), // S4（2行2列）
+            band(88, 1414, 288, 162), // S5（3行1列）
+            band(392, 1414, 288, 162), // S6（3行2列、レンタル札あり）
+        ),
+        // 編成メモリー4枠。Issue #41 の実測。縦1列、全枠 227×128。順に M1..M4。
+        memories = listOf(
+            band(763, 1049, 227, 128), // M1
+            band(763, 1182, 227, 128), // M2
+            band(763, 1314, 227, 128), // M3
+            band(763, 1446, 227, 128), // M4
+        ),
     )
 }
 
+
+/**
+ * 照合 ROI の比（カード矩形に対する割合）。Issue #41 の実測。
+ *
+ * オーバーレイ（Lv・タイプ円・虹帯・レンタル札）を避け、カード内側の上部中央だけを
+ * 切り出す。顔の切り出しはしない（顔位置はカードごとに違うため）。
+ */
+val SUPPORT_ROI = RowBand(x = 0.10, y = 0.02, width = 0.80, height = 0.58)
+
+/**
+ * サポート枠の Lv 表示帯（カード矩形に対する割合）。実測で `Lv 60`＋特訓花4 は
+ * 左下の y 0.52..0.91 にある。
+ *
+ * [SUPPORT_ROI] は下端 y 0.60 なので、**Lv 帯の上端 0.52 と 0.08 ぶん重なる**。
+ * 重なりは意図的に認めている。Lv の文字は左寄り（カード内 x 0.0..0.45 程度）で、
+ * ROI の照合に効くのは上部の絵柄であり、実測でも同じカードの距離 1〜3bit・
+ * 別カード 13bit 以上が保てている（層3e）。
+ *
+ * この定数は「重なりがあること」を機械で見えるようにするために置いてある。
+ * ROI を狭めると絵柄の情報が減り、広げると Lv が入る。触るときは層3e の
+ * 自己一致距離を測り直すこと。
+ */
+val SUPPORT_LEVEL_BAND = RowBand(x = 0.0, y = 0.52, width = 0.77, height = 0.39)
+
+/**
+ * メモリー照合 ROI の第一候補（カード矩形に対する割合）。下段のスキル3連
+ * （x 0.48..0.96、y 0.80..0.97）だけを見る。レベル・限界突破で変わらないのは
+ * ここだけ。ただし同一スキル3連の別カードは区別できない（実測で確認）。
+ */
+val MEMORY_ROI = RowBand(x = 0.48, y = 0.80, width = 0.48, height = 0.17)
+
+/**
+ * レンタル札の検出帯（カード矩形に対する割合）。Issue #41 の実測では S6 の
+ * 右上に鮮ピンク（255,50,129）のピル札が x 512..679・y 1414..1459 にある。
+ * カード内で言うと x 0.42..1.0、y 0.0..0.28。余裕を見て y は 0.30 まで取る。
+ */
+val RENTAL_BAND = RowBand(x = 0.43, y = 0.0, width = 0.57, height = 0.30)
+
+/** 編成枠の種別。 */
+enum class DeckKind { SUPPORT, MEMORY }
+
+/** 編成の1枠。照合の単位。 */
+data class DeckSlot(val id: String, val kind: DeckKind, val rect: PixelRect)
+
+/**
+ * カード矩形の中から [roi] の割合で矩形を切り出す。カードの外には出ない。
+ *
+ * 幅・高さは最低 1px を確保する。null を返すのはカード自体が潰れているときだけ。
+ */
+fun roiRectFor(card: PixelRect, roi: RowBand): PixelRect? {
+    if (card.width <= 0 || card.height <= 0) return null
+    val x = card.x + (roi.x * card.width).toInt()
+    val y = card.y + (roi.y * card.height).toInt()
+    val right = card.x + ((roi.x + roi.width) * card.width).toInt()
+    val bottom = card.y + ((roi.y + roi.height) * card.height).toInt()
+    val clampedX = x.coerceIn(card.x, card.x + card.width - 1)
+    val clampedY = y.coerceIn(card.y, card.y + card.height - 1)
+    val clampedRight = right.coerceIn(clampedX + 1, card.x + card.width)
+    val clampedBottom = bottom.coerceIn(clampedY + 1, card.y + card.height)
+    return PixelRect(x = clampedX, y = clampedY, width = clampedRight - clampedX, height = clampedBottom - clampedY)
+}
+
+/** サポート枠の照合 ROI。 */
+fun supportRoiFor(card: PixelRect): PixelRect? = roiRectFor(card, SUPPORT_ROI)
+
+/** メモリー枠の照合 ROI（スキル3連）。 */
+fun memoryRoiFor(card: PixelRect): PixelRect? = roiRectFor(card, MEMORY_ROI)
+
+/** レンタル札の検出帯。 */
+fun rentalBandFor(card: PixelRect): PixelRect? = roiRectFor(card, RENTAL_BAND)
+
+/**
+ * テンプレートの編成10枠を画素矩形にする。順に S1..S6、M1..M4。
+ *
+ * 画面外にはみ出す帯は [toPixelRect] が中に収める。画像サイズが 0 以下なら空。
+ */
+fun deckSlots(template: ScreenTemplate, imageWidth: Int, imageHeight: Int): List<DeckSlot> {
+    if (imageWidth <= 0 || imageHeight <= 0) return emptyList()
+    val supports = template.supports.mapIndexedNotNull { index, band ->
+        toPixelRect(band, imageWidth, imageHeight)?.let { rect ->
+            DeckSlot(id = "S${index + 1}", kind = DeckKind.SUPPORT, rect = rect)
+        }
+    }
+    val memories = template.memories.mapIndexedNotNull { index, band ->
+        toPixelRect(band, imageWidth, imageHeight)?.let { rect ->
+            DeckSlot(id = "M${index + 1}", kind = DeckKind.MEMORY, rect = rect)
+        }
+    }
+    return supports + memories
+}
 
 /**
  * 画面B の読み取りを実行し、name ごとの結果を返す。
