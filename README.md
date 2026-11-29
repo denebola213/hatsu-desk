@@ -64,7 +64,7 @@ scripts/verify-emulator.sh                  # 層3e: エミュレータで instr
 API=26 scripts/verify-emulator.sh           #      minSdk の下限でも同じ
 ```
 
-実機が要るのは層4（目視・投影の同意）と fixture の作成だけ。同じ instrumentation を実機で回す層3r は、`DEVICE` を明示したときだけ走る。
+**層3e は実画像が要る。** 既定は `$HERMES_HOME/fixtures/hatsu-desk/headless.png`（リポジトリにもビルドホストにも置かない）。無ければビルドの前に止まる。実機が要るのは層4（目視・投影の同意）と画像の作成だけ。同じ instrumentation を実機で回す層3r は `DEVICE` を明示したときだけ走る。
 
 層3e は x86_64、実機は arm64 で、`.so` が別物である点は近似として扱う（ADR 0016）。
 

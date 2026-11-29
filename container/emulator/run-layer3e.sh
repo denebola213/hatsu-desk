@@ -68,17 +68,13 @@ echo "== 導入"
 install_apk "$APP_APK" app.apk
 install_apk "$TEST_APK" test.apk
 
-# 画像は任意。リポジトリに置かないので、外から渡されたときだけ読む。
-if [[ -f "$WORK/headless.png" ]]; then
-  echo "== 画像を置く"
-  adb push "$WORK/headless.png" /data/local/tmp/headless.png > /dev/null
-  adb shell run-as "$PKG" mkdir -p files/captures
-  adb shell run-as "$PKG" cp /data/local/tmp/headless.png files/captures/headless.png
-  HAS_IMAGE=1
-else
-  echo "== 画像なし（読み取りの経路はスキップされる）"
-  HAS_IMAGE=0
-fi
+# 実画像は必須。無いまま instrumentation だけ緑にすると、読み取りの経路が
+# 確かめられないまま通ってしまう（ADR 0016）。
+[[ -f "$WORK/headless.png" ]] || { echo "実画像が無い: $WORK/headless.png（必須）" >&2; exit 2; }
+echo "== 画像を置く"
+adb push "$WORK/headless.png" /data/local/tmp/headless.png > /dev/null
+adb shell run-as "$PKG" mkdir -p files/captures
+adb shell run-as "$PKG" cp /data/local/tmp/headless.png files/captures/headless.png
 
 echo "== 計測（UI なし）"
 adb shell run-as "$PKG" rm -f files/headless-report.txt || true
@@ -97,7 +93,7 @@ SEEN=$(grep -oE '^OK \([0-9]+ tests?\)' "$OUT" | grep -oE '[0-9]+' || true)
 if [[ -z "$SEEN" ]]; then
   echo "✗ 成功の行（OK (n tests)）が無い。実行されていない（詳細: $OUT）" >&2; exit 1
 fi
-if [[ "$HAS_IMAGE" -eq 1 && "$ROWS" -lt 6 ]]; then
-  echo "✗ 画像を渡したのに読み取りが $ROWS 行しかない" >&2; exit 1
+if [[ "$ROWS" -lt 6 ]]; then
+  echo "✗ 実画像を渡したのに読み取りが $ROWS 行しかない" >&2; exit 1
 fi
 echo "✓ OK ($SEEN tests, 読み取り $ROWS 行, API $API)"

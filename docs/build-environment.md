@@ -89,6 +89,9 @@ podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
 | `ABUILD_KEYSTORE_DIR` | `~/.android/hatsu-desk` | 署名鍵の置き場（**ビルドホスト上**のパス） |
 | `ABUILD_SSH_CONFIG` | `~/.ssh/config` | ssh の設定ファイル |
 | `ABUILD_FIXTURES` | （無し） | 層2の画像ディレクトリ（ビルドホスト上のパス） |
+| `ABUILD_FIXTURE` | `$HERMES_HOME/fixtures/hatsu-desk/headless.png` | 層3e の実画像1枚（**Hermes 側**のパス。毎回ビルドホストへ転送） |
+| `ABUILD_FIXTURE_REMOTE_DIR` | `hz-fixtures` | 転送先（`hz-work` とは分ける。同期の `--delete` で消えないように） |
+| `ABUILD_EMULATOR_IMAGE` | `localhost/android-emulator:api37-x86_64` | 層3e のイメージ |
 
 同期は `.git` `build` `.gradle` `.kotlin` `dist` を除いた片方向。成果物は APK を `dist/`、テスト結果を各モジュールの `build/test-results/` に戻し、件数を合計して出す。
 
@@ -219,6 +222,12 @@ ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
 **x86_64 の `.so` は近似である。** Tesseract4Android 4.9.0 の AAR は `arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64` を同梱しており、エミュレータで動くのは x86_64。実機の arm64 とは別バイナリなので、**層3e が緑でも arm64 が正しいことは保証しない**。層3e が見るのは Android 実行環境での統合（tessdata の展開、JNI のロード、保存経路）と API 水準の差。ABI そのものは層3r で見る。
 
 検証用の APK は x86_64 を含める（debug のみ）。製品の ABI 構成（`arm64-v8a` のみ）は変えない。
+
+**実画像は必須。** 画像を渡さずに回すと、読み取りの経路が確かめられないまま `OK (4 tests)` が出る。層3e の価値はそこにあるので、無ければ準備で停止する（終了コード 2、ビルドもしない）。
+
+画像は**リポジトリにもビルドホストにも常設しない**。Hermes 側の `$HERMES_HOME/fixtures/hatsu-desk/` で別管理し、`verify-emulator.sh` が毎回ビルドホストの `hz-fixtures/` へ送ってからマウントする。`hz-work` に置くと `abuild.sh` の `rsync --delete` で消える（実測）。
+
+画像を作るのは層4（人間）。ゲーム画面を撮る操作は自動化しない（ADR 0001）。
 
 `scripts/verify-emulator.sh` の終了コードは、合格 0 / 不合格 1 / 準備の失敗 2 / **KVM が無くスキップ 3**。スキップを成功と同じ 0 にしない。既定ゲートでは 3 を「未検証」として扱い、緑と区別する。
 
