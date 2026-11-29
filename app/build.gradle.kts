@@ -57,6 +57,9 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // spike/mlkit-size: 日本語 OCR の bundled 版。APK 増分の実測用（M1-c 受け入れ判断）。
+    // play-services-mlkit-text-recognition ではない（あちらは thin client）。
+    implementation(libs.mlkit.text.recognition.japanese)
 
     testImplementation(libs.junit4)
 }
