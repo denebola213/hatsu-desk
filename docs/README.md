@@ -28,6 +28,8 @@ hatsu-desk の設計と ADR。**このディレクトリが正**で、変更は 
 | [0011](adr/0011-core-stays-within-android-api.md) | `:core` で使う JDK API を Android の API 水準に収める |
 | [0012](adr/0012-overlay-burn-in-black-marker.md) | オーバーレイの焼き付きは `FLAG_SECURE` の黒い印と hide で排除する |
 | [0013](adr/0013-tesseract-no-player-names.md) | OCR は Tesseract＋`jpn` fast を使い、プレイヤー名をデータとして持たない |
+| [0014](adr/0014-build-host-is-portable.md) | ビルドホストは固定しない（既定 fcos、`ABUILD_HOST` で差し替え） |
+| [0015](adr/0015-default-gate-without-device.md) | 既定の検証は端末を要さない層1・層2で回す |
 
 ## 読み方
 

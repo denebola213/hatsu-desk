@@ -1,25 +1,77 @@
 #!/usr/bin/env bash
-# Android ビルドをコンテナで回す。
+# Android ビルドを、SSH で届くホストの rootless podman で回す。
 #
-#   scripts/abuild.sh                 # assembleDebug
-#   scripts/abuild.sh assembleRelease # タスク指定
+#   scripts/abuild.sh                      # assembleDebug（既定ホスト fcos）
 #   scripts/abuild.sh lint testDebugUnitTest
+#   ABUILD_HOST=<別ホスト> scripts/abuild.sh  # ホストは差し替えられる
+#   ABUILD_HOST=local scripts/abuild.sh    # 手元に podman がある場合
 #
+# 特定のマシンに依存しない。SSH で届いて podman が動けば、どのホストでも同じ。
 # 常駐させない。毎回 --rm で起動し、Gradle のキャッシュだけ名前付きボリュームに残す。
-# イメージを更新したのに古いコンテナが動き続ける、という事故を構造的に消すため。
+# 常駐させると、イメージを更新しても古いコンテナが動き続けて新しい版が使われない。
 #
-# 署名鍵（debug.keystore）はリポジトリの外に置き、コンテナの /root/.android に
-# マウントする。コンテナと一緒に鍵が消えると APK の署名が毎回変わり、
-# `adb install -r` が INSTALL_FAILED_UPDATE_INCOMPATIBLE で落ちて端末のデータと
-# 許可が消える（Issue #17）。置き場は ABUILD_KEYSTORE_DIR で変えられる。
+# 署名鍵（debug.keystore）はビルドホストのリポジトリ外に置き、コンテナの /root/.android に
+# マウントする。コンテナと一緒に鍵が消えると APK の署名が毎回変わり、`adb install -r` が
+# INSTALL_FAILED_UPDATE_INCOMPATIBLE で落ちて端末のデータと許可が消える（Issue #17）。
+# 置き場は ABUILD_KEYSTORE_DIR で変えられる。
 set -euo pipefail
 
-IMAGE="${ABUILD_IMAGE:-localhost/android-build:agp9.5-sdk37}"
-PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-KEYSTORE_DIR="${ABUILD_KEYSTORE_DIR:-$HOME/.android/hatsu-desk}"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJ="${ABUILD_PROJ:-$(cd "$SELF_DIR/.." && pwd)}"
+HOST="${ABUILD_HOST:-fcos}"
+REMOTE_DIR="${ABUILD_REMOTE_DIR:-hz-work}"
+SSH_CONFIG="${ABUILD_SSH_CONFIG:-$HOME/.ssh/config}"
+SSH=(ssh -F "$SSH_CONFIG" -o BatchMode=yes)
 
 TASKS=("$@")
 [ ${#TASKS[@]} -eq 0 ] && TASKS=(assembleDebug)
+
+# --- リモートモード: 同期してビルドホストの自分自身を local モードで呼ぶ ---
+if [ "$HOST" != "local" ]; then
+  echo "== 同期: $PROJ -> $HOST:$REMOTE_DIR"
+  rsync -az --delete \
+    --exclude .git --exclude build --exclude .gradle --exclude .kotlin --exclude dist \
+    -e "ssh -F $SSH_CONFIG" "$PROJ/" "$HOST:$REMOTE_DIR/"
+
+  echo "== ビルド: $HOST（rootless podman, --rm）"
+  # ssh は引数を空白で連結するので、タスク名は %q で包む。
+  Q=()
+  for t in "${TASKS[@]}"; do Q+=("$(printf '%q' "$t")"); done
+  "${SSH[@]}" "$HOST" \
+    "cd $REMOTE_DIR && ABUILD_HOST=local bash scripts/abuild.sh ${Q[*]}"
+
+  # 成果物とテスト結果だけ手元へ戻す。同期は片方向にして、生成物で作業ツリーを汚さない。
+  mkdir -p "$PROJ/dist"
+  APK="app/build/outputs/apk/debug/app-debug.apk"
+  if "${SSH[@]}" "$HOST" "test -f $REMOTE_DIR/$APK"; then
+    rsync -az -e "ssh -F $SSH_CONFIG" "$HOST:$REMOTE_DIR/$APK" "$PROJ/dist/"
+    echo "== APK: dist/app-debug.apk ($(wc -c < "$PROJ/dist/app-debug.apk") bytes)"
+  fi
+  for m in app core; do
+    if "${SSH[@]}" "$HOST" "test -d $REMOTE_DIR/$m/build/test-results"; then
+      mkdir -p "$PROJ/$m/build"
+      rsync -az -e "ssh -F $SSH_CONFIG" \
+        "$HOST:$REMOTE_DIR/$m/build/test-results/" "$PROJ/$m/build/test-results/"
+    fi
+  done
+
+  # 件数は stdout ではなくレポートから数える（Gradle の要約は skipped を出さないことがある）。
+  python3 - "$PROJ" <<'PY'
+import glob, sys, xml.etree.ElementTree as ET
+tests = fails = errors = skipped = 0
+for f in glob.glob(sys.argv[1] + "/*/build/test-results/**/TEST-*.xml", recursive=True):
+    root = ET.parse(f).getroot()
+    tests += int(root.get("tests", 0)); fails += int(root.get("failures", 0))
+    errors += int(root.get("errors", 0)); skipped += int(root.get("skipped", 0))
+if tests:
+    print(f"== テスト: {tests}件 failures={fails} errors={errors} skipped={skipped}")
+PY
+  exit 0
+fi
+
+# --- ここから local モード（ビルドホスト上で走る） ---
+IMAGE="${ABUILD_IMAGE:-localhost/android-build:agp9.5-sdk37}"
+KEYSTORE_DIR="${ABUILD_KEYSTORE_DIR:-$HOME/.android/hatsu-desk}"
 
 # 鍵はリポジトリの外に置く。コンテナの ANDROID_USER_HOME=/root/.android に
 # このディレクトリを丸ごと当てるので、鍵は $KEYSTORE_DIR/debug.keystore に残る。

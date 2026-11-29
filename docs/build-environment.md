@@ -1,8 +1,10 @@
 # ビルド環境 — Android ビルドコンテナ
 
-2026-11-27 / 状態: 稼働確認済み（v2）
+2026-11-29 / 状態: 稼働確認済み（v3）
 
 > v2 の変更: **常駐をやめ、`--rm` の都度起動にした**（ADR 0005）。v1 の「コンテナを常駐させて `podman exec` で駆動する」は誤っていた。イメージを AGP 9.5 / platform 37.2 に更新し、置き場をリポジトリへ移した。
+>
+> v3 の変更: **ビルドホストを特定のマシンに固定しない**（ADR 0014）。既定を fcos にし、`scripts/abuild.sh` が同期・実行・回収を担う。層2（画素→文字）もコンテナ内で回すようにした（ADR 0015）。
 
 Android のビルド環境を Hermes のコンテナに入れず、ビルドホスト上の専用イメージで動かす。Hermes 側からは SSH 越しに `podman run --rm` で駆動する。
 
@@ -23,13 +25,13 @@ runc/crun は `/proc` のマウントと pivot_root を必要とするので、p
 
 Red Hat の podman-in-podman の記事が前提にする `--privileged`（または fuse デバイス＋unconfined な seccomp）を、この環境では満たせない。
 
-## 構成（v2）
+## 構成（v3）
 
 | 項目 | 値 |
 | --- | --- |
-| ホスト | ビルドホスト（SSH で届く Linux。podman と ADB を持つ） |
-| ランタイム | podman 6.2.0（rootless） |
-| イメージ | `localhost/android-build:agp9.5-sdk37` 1.46GB |
+| ホスト | SSH で届いて rootless podman が動く任意の Linux。既定は fcos（ADR 0014） |
+| ランタイム | podman 6.1.3（rootless、overlay） |
+| イメージ | `localhost/android-build:agp9.5-sdk37` 1.96GB（層2用に tesseract と python3-pil を含む） |
 | ベース | `debian:bookworm-slim` + OpenJDK 17.0.21 |
 | SDK | cmdline-tools 23.0.0、platform-tools 37.0.3、platforms android-36 / 37.0 / 37.2、build-tools 36.0.0 / 37.0.0 |
 | Gradle | 9.6.0（イメージ内 `/opt/gradle`、wrapper も同版で生成） |
@@ -48,9 +50,9 @@ Red Hat の podman-in-podman の記事が前提にする `--privileged`（また
 | `container/Containerfile`（リポジトリ内） | イメージ定義。版はここが唯一の出所 |
 | `scripts/abuild.sh` | ビルド実行（`--rm`）。署名鍵の作成とマウントもここ |
 | `scripts/check-no-internet.sh` | `INTERNET` 権限の混入検査 |
+| `scripts/verify-image-ocr.sh` / `.py` | 層2（画素→文字）。コンテナ内で回す。端末を要さない（ADR 0015） |
 | `scripts/check-keystore-not-tracked.sh` | 署名鍵が git に入っていないことの検査（直接実行できる） |
 | `scripts/test-abuild-keystore-guard.sh` | 鍵置き場のガードと鍵の権限のテスト（podman 不要） |
-| ビルドホスト `~/containers/android-build/Containerfile` | ビルド時にリポジトリから複製した実体 |
 | ビルドホスト `~/.android/hatsu-desk/debug.keystore` | debug 署名鍵。**リポジトリの外**（下記） |
 
 v1 では作業ディレクトリに仮置きしていたが、リポジトリへ移した。環境の再現単位を git のコミットに合わせるため。
@@ -58,13 +60,33 @@ v1 では作業ディレクトリに仮置きしていたが、リポジトリ�
 ## 使い方
 
 ```bash
-# ビルドホスト上で（Hermes からは ssh 越し）。Containerfile は container/ にある
-podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
-scripts/abuild.sh assembleDebug
+# 開発機（Hermes でも手元でもよい）から。同期・実行・回収はスクリプトがやる
+scripts/abuild.sh                      # assembleDebug（APK は dist/ に戻る）
 scripts/abuild.sh lint testDebugUnitTest
+
+# ホストを替える
+ABUILD_HOST=local scripts/abuild.sh    # 手元に podman がある場合（同期しない）
+
+# イメージを作り直す（ビルドホスト上で1回）
+podman build --squash -t localhost/android-build:agp9.5-sdk37 container/
 ```
 
 `--squash` は付けないと cmdline-tools の zip（172MB）が層に残る。
+
+## ビルドホスト
+
+要件は3つだけ。**SSH で入れる、rootless podman が動く、rsync がある。** イメージは各ホストで1回作る。
+
+| 環境変数 | 既定 | 意味 |
+| --- | --- | --- |
+| `ABUILD_HOST` | `fcos` | SSH のホスト名。`local` で手元実行（同期しない） |
+| `ABUILD_REMOTE_DIR` | `hz-work` | ビルドホスト側の同期先 |
+| `ABUILD_IMAGE` | `localhost/android-build:agp9.5-sdk37` | 使うイメージ |
+| `ABUILD_KEYSTORE_DIR` | `~/.android/hatsu-desk` | 署名鍵の置き場（**ビルドホスト上**のパス） |
+| `ABUILD_SSH_CONFIG` | `~/.ssh/config` | ssh の設定ファイル |
+| `ABUILD_FIXTURES` | （無し） | 層2の画像ディレクトリ（ビルドホスト上のパス） |
+
+同期は `.git` `build` `.gradle` `.kotlin` `dist` を除いた片方向。成果物は APK を `dist/`、テスト結果を各モジュールの `build/test-results/` に戻し、件数を合計して出す。
 
 ## 署名鍵（debug.keystore）を持ち越す
 
@@ -162,7 +184,36 @@ podman run --rm -v "$PWD:/work:Z" -w /work localhost/android-build:agp9.5-sdk37 
 
 実機での `adb install -r` は端末を占有するので、このリポジトリのビルド検証では自動化しない（`install -r` が通ればデータは残る、という ADB の仕様に依拠する）。
 
+## 層2（画素 → 文字）を回す
+
+端末を使わずに、行帯の切り出しと文字候補の当たりを見る（ADR 0015）。アプリ同梱の `jpn.traineddata` をそのまま使う。
+
+```bash
+ABUILD_FIXTURES=/path/on/build/host/fixtures scripts/verify-image-ocr.sh
+```
+
+フィクスチャは `<name>.png` と `<name>.expected`（1行1件、上から順）。`.expected` が無ければ読んだ値を表示するだけで合否を出さない。画像が無ければスキップし、そのことを表示する。
+
+- `tesseract` はコンテナ内の 5.3.0。アプリの Tesseract4Android とは**別の engine** なので、これは近似（同じ学習データで近い版）
+- SELinux が有効なホストでは `:z` 無しの bind mount が `Permission denied` になる。読めないディレクトリは「空」ではなく**エラー**で落とす
+
 ## 検証結果
+
+2026-11-29 / **ビルドホストを fcos に移して実測（ADR 0014・0015）。**
+
+| 項目 | 実測 |
+| --- | --- |
+| イメージのビルド | 1分11秒（fcos、podman 6.1.3、`--squash`）→ 1.96GB |
+| 初回 `assembleDebug`（キャッシュ空） | 1分33秒、APK 22,337,355 bytes |
+| 2回目以降 `assembleDebug`（キャッシュ温） | 4秒 |
+| `lint testDebugUnitTest` | 45秒、**183件 failures=0 errors=0 skipped=0** |
+| 署名証明書 SHA-256 | `a1f13856…`（従来のホストでの値と一致。鍵をバイト単位で移したため） |
+| APK の ABI | `arm64-v8a` のみ（5 個の .so） |
+| `INTERNET` 権限 | 無し |
+| 層2（`verify-image-ocr.sh`） | 合成フィクスチャ6行すべて一致。期待値を1行わざと外すと **exit 1** |
+| 同期 | リポジトリ 16MB 程度。rsync で1秒未満 |
+
+層2の画像はリポジトリに置いていない（ゲーム画像を再配布しない）。実走したのは、行帯の位置に数字を描いた合成画像で、切り出しと OCR の経路が端末なしで通ることの確認。**実画面での精度は層3（実機）で見る。**
 
 2026-11-28 / 署名鍵の共有（Issue #17）を入れた状態で `clean assembleDebug` を 2 回。署名証明書 `SHA-256` は 2 回とも `a1f13856cc97ec86ed9c51b3f0a3bffbe2708a335a93f6153b4d27c8dd6c3833`、APK の `sha256sum` も一致した。鍵の mtime とハッシュは 2 回目で変わらず（＝作り直されていない）。修正前の `abuild.sh` で同じことをすると 2 回で別の指紋（`1689b10a…` / `8d169554…`）になった。
 
@@ -185,4 +236,5 @@ app/build/outputs/apk/debug/app-debug.apk  13M
 - Gradle はイメージにも入れてある（wrapper 生成とフォールバック用）。プロジェクトでは wrapper を使う
 - `sdkmanager` は「Android CLI へ移行せよ」という警告を出す。動作に影響はない
 - rootless podman なので、コンテナ内の root はホストの一般ユーザーに写像される
-- ビルドホスト が落ちているとビルドできない。単一障害点だが、SDK を複数箇所に置くより良い
+- **手で rsync するときは除外を必ず付ける。** `--exclude build` を忘れると、手元の古い APK（例: ABI を絞る前の 13MB 版）がビルドホストの成果物を上書きし、新しいビルドを測ったつもりで古い APK を回収する（実測で踏んだ）。同期は `scripts/abuild.sh` に任せる
+- **ビルドホストが落ちても移せる。** `ABUILD_HOST` の1行で別ホストに切り替わる（ADR 0014）。ただし署名鍵を移さないと署名が変わり、`install -r` が落ちる
