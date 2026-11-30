@@ -51,6 +51,33 @@ class ReviewOnceTest(unittest.TestCase):
         r = run("review_once.py", ["pr", "view", "1"], {"GH_TOKEN": "x"})
         self.assertNotEqual(3, r.returncode)
 
+    def test_reviewer_name_comes_from_profile_not_api(self):
+        # App トークンでは /user が 403 なので、名義は profile から決める。
+        # これを外すと、同一担当の差し戻し→修正→承認が「別担当」で止まる（#65）。
+        with open(os.path.join(TOOLS, "review_once.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("def expected_reviewer()", src)
+        self.assertIn('HATSU_REVIEWER_LOGIN", "hatsu-desk-reviewer"', src)
+        self.assertNotIn("api user", src)
+
+    def test_same_reviewer_round_trip_is_not_blocked(self):
+        # 差し戻し→修正→承認は同じ名義。other が空なら門を通す。
+        # gh の exec は失敗するが、終了コード 3（門の拒否）にはならない。
+        from unittest import mock
+        import importlib.util
+        path = os.path.join(TOOLS, "review_once.py")
+        spec = importlib.util.spec_from_file_location("review_once", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with mock.patch.object(mod, "existing_reviews", return_value=[
+            {"user": {"login": "hatsu-desk-reviewer"}, "state": "CHANGES_REQUESTED"},
+        ]), mock.patch.object(mod.os, "execvp", side_effect=SystemExit(0)):
+            with mock.patch.dict(os.environ, {"HATSU_REVIEW_LOCK_DIR": tempfile.mkdtemp()}):
+                try:
+                    mod.main()
+                except SystemExit as e:
+                    self.assertEqual(0, e.code)
+
 
 class CheckBriefTest(unittest.TestCase):
     def write(self, text):
