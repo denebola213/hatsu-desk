@@ -15,7 +15,7 @@
 | ADR | 0001〜0020 | `ls docs/adr/` |
 | ローカルブランチ | main 以外に 8本（`docs/handoff-*` など）残骸あり | `git branch` |
 
-注意: テスト件数の内訳は環境で 1件ずれる。**ソースの `@Test` は `:core` 72 / `:app` 197 = 269**。270 と出るのは、`abuild.sh` の rsync に `--delete` が無く、ソースが消えた古い `TEST-*.xml`（`DiagTest`）がビルドホストに残って集計に混ざるため。**270 を基準値として固定しないこと。**
+注意: `abuild.sh` はテスト系タスク（`*testDebugUnitTest` を含む）を頼まれると `:core:test` を自動付加する（`:app` の `testDebugUnitTest` は `:core` の `test` を走らせないため。付加時は `== :core:test を足した…` を出力）。`core/build/test-results` を消してから `lint testDebugUnitTest assembleDebug` を回すと `:core` 85 / `:app` 202 = **287件** が出る。これを基準にし、古い `TEST-*.xml` が混ざった数字（270 など）は使わないこと。
 
 ## このセッションでやったこと（役割分担で回した）
 
