@@ -22,6 +22,16 @@ data class CardMaster(
     val condition: String? = null,
     val source: String? = null,
     @SerialName("detail_ok") val detailOk: Boolean = false,
+    // イベント名帯の原文（`CardDetail.eventName`）。構造化しない（設計 §8.5）。
+    // 既存の `cards/*.json` には無いので既定は空文字。
+    @SerialName("event_name") val eventName: String = "",
+    // イベント効果帯の原文（帯ごとに1件）。欠けていたら空。
+    val effects: List<String> = emptyList(),
+    // アビリティ6セル帯の原文。欠けていたら空。
+    val abilities: List<String> = emptyList(),
+    // OCR の確率ラベル（大／中／小）。既存の `probability`（`Double?`、wiki 由来の
+    // 数値）とは別物なので型を変えず、ラベル側を足す。
+    @SerialName("probability_label") val probabilityLabel: String? = null,
 )
 
 /** `ranking` 表。公演 × シーズン × 難易度 × Pアイドル。 */
