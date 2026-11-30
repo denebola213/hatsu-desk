@@ -70,13 +70,23 @@ class ReviewOnceTest(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         with mock.patch.object(mod, "existing_reviews", return_value=[
-            {"user": {"login": "hatsu-desk-reviewer"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "hatsu-desk-reviewer[bot]"}, "state": "CHANGES_REQUESTED"},
         ]), mock.patch.object(mod.os, "execvp", side_effect=SystemExit(0)):
             with mock.patch.dict(os.environ, {"HATSU_REVIEW_LOCK_DIR": tempfile.mkdtemp()}):
                 try:
                     mod.main()
                 except SystemExit as e:
                     self.assertEqual(0, e.code)
+
+    def test_bot_suffix_is_normalised(self):
+        # GitHub App のレビュー名義には "[bot]" が付く（#65 の実測）。
+        import importlib.util
+        path = os.path.join(TOOLS, "review_once.py")
+        spec = importlib.util.spec_from_file_location("review_once_bot", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual("hatsu-desk-reviewer", mod.review_login("hatsu-desk-reviewer[bot]"))
+        self.assertEqual("hatsu-desk-reviewer", mod.review_login("hatsu-desk-reviewer"))
 
 
 class CheckBriefTest(unittest.TestCase):
