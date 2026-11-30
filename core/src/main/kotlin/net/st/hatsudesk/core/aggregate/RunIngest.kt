@@ -1,6 +1,7 @@
 package net.st.hatsudesk.core.aggregate
 
 import net.st.hatsudesk.core.model.Run
+import net.st.hatsudesk.core.model.UnregisteredSlot
 import net.st.hatsudesk.core.parse.RankingDedupKey
 import net.st.hatsudesk.core.parse.RankingRow
 
@@ -34,12 +35,15 @@ object RunIngest {
      * @param sessionId 取り込みセッションの id。全 run に付く。
      * @param rows 画面上の順位が付いた行。[RankingOcr.parseRows] の出力。
      * @param existing 既存の run（ストアから呼び出し側が渡す）。重複判定にだけ使う。
+     * @param unregistered 同じ画像の編成読み取りで `UNREGISTERED` になった枠。
+     *   保存する全 run に付ける（枠IDとハッシュだけ。画像パスは持たない）。
      */
     fun collect(
         rankingId: String,
         sessionId: String,
         rows: List<RankingRow>,
         existing: Collection<Run>,
+        unregistered: List<UnregisteredSlot> = emptyList(),
     ): IngestResult {
         val seen = existing.mapNotNullTo(mutableSetOf()) { run ->
             val point = run.evalPoint ?: return@mapNotNullTo null
@@ -67,6 +71,7 @@ object RunIngest {
                     rank = row.rank,
                     grade = row.grade,
                     evalPoint = row.evalPoint,
+                    unregistered = unregistered.toList(),
                 ),
             )
         }

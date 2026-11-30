@@ -23,6 +23,22 @@ data class Run(
     @SerialName("played_on") val playedOn: String? = null,
     val completeness: Int? = null,
     val note: String? = null,
+    /**
+     * 編成の読み取りで `UNREGISTERED` になった枠（枠IDとハッシュだけ。画像パスは
+     * 持たない）。次に取り込む枠の目安。既定は空なので旧 JSON も読める。
+     */
+    val unregistered: List<UnregisteredSlot> = emptyList(),
+)
+
+/**
+ * 未登録の枠1件。画像パスを持たないので、キャプチャを消しても壊れない。
+ *
+ * @property slotHash 枠 ROI の pHash（符号なし16進。`DeckFeature.hash` の文字化）。
+ */
+@Serializable
+data class UnregisteredSlot(
+    val slot: String,
+    @SerialName("slot_hash") val slotHash: String,
 )
 
 /** `run_idol` 表。1 run に1件。 */

@@ -128,6 +128,16 @@ class DocumentStore(root: Path) {
 
     fun loadCards(): List<CardMaster> = jsonFiles(cardsDir).mapNotNull { readOrNull(it) }
 
+    /**
+     * カード1件を消す。取り込みの保存順序（card 先・辞書後。ADR 0023）で辞書の
+     * 書き込みに失敗したとき、残った card を戻すための後始末。無ければ何もしない。
+     */
+    fun deleteCard(id: String) {
+        writeLock.withLock {
+            Files.deleteIfExists(cardsDir.resolve("${requireSafeId(id, "card_id")}.json"))
+        }
+    }
+
     // ---- index ----
 
     /**

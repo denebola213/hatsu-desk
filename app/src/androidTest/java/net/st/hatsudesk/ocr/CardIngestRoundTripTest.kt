@@ -129,4 +129,60 @@ class CardIngestRoundTripTest {
             writeReport()
         }
     }
+
+    /**
+     * 対称確認（Issue #77 の受入5）。S1 の ROI で辞書を作れば S1 が `MATCHED`・
+     * S2 が `MATCHED` にならない（S2 自己一致の自明性を打ち消す）。
+     *
+     * `card_id` は人が差し替えた値にし、辞書の `id` と一致することを見る
+     * （受入2 の辞書側。`cards/<id>.json` 側は層1 の `CardIngestSessionTest` と
+     * `CardIngest.from` の往復で固定する）。
+     */
+    @Test
+    fun mirroredSlotDoesNotMatchTheOtherSlot() {
+        val deckImage = screenCapture("ranking-detail.png")
+        val detailImage = screenCapture("support-detail.png")
+        val bitmap = loadBitmap(deckImage)
+        val tmpDir = File(filesDir, "card-ingest-mirror-tmp")
+        try {
+            assumeTrue("実画面は 1080×2340", bitmap.width == 1080 && bitmap.height == 2340)
+            val slots = deckSlots(defaultScreenTemplate(), bitmap.width, bitmap.height)
+            val s1 = slots.first { it.id == "S1" && it.kind == DeckKind.SUPPORT }
+            val s2 = slots.first { it.id == "S2" && it.kind == DeckKind.SUPPORT }
+
+            val read = readCardDetail(context.assets, filesDir, detailImage)
+            val s1Roi = crop(bitmap, supportRoiFor(s1.rect)!!)
+            val s2Roi = crop(bitmap, supportRoiFor(s2.rect)!!)
+            try {
+                val feature = DeckRecognizer.feature(s1Roi)
+                assertNotNull("S1 の特徴が取れない", feature)
+                // 人が差し替えた `card_id`（管理IDの形。カード名は入れない）。
+                val master = CardIngest.from(read.detail, feature!!.hash, cardId = "SP_SSR_0001")
+                val dictionary = DeckRecognizer.addAndSave(tmpDir, DeckDictionary(), feature, master.cardId)
+                val loaded = DeckRecognizer.load(tmpDir)
+                assertEquals("辞書の id が card_id と一致しない", master.cardId, loaded.templates.single().id)
+
+                val hit = DeckRecognizer.recogniseSlot(s1, s1Roi, loaded)
+                report.append("mirror S1 outcome=${hit.outcome} matchedId=${hit.matchedId}\n")
+                assertEquals("S1 が MATCHED にならない: $hit", DeckOutcome.MATCHED, hit.outcome)
+                assertEquals(master.cardId, hit.matchedId)
+
+                val other = DeckRecognizer.recogniseSlot(s2, s2Roi, loaded)
+                report.append("mirror S2 outcome=${other.outcome}\n")
+                assertEquals(
+                    "S2 が MATCHED になった（S1 の辞書）: $other",
+                    DeckOutcome.UNREGISTERED,
+                    other.outcome,
+                )
+            } finally {
+                s1Roi.recycle()
+                s2Roi.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+            tmpDir.deleteRecursively()
+            assertTrue("一時辞書が残った", !tmpDir.exists())
+            writeReport()
+        }
+    }
 }

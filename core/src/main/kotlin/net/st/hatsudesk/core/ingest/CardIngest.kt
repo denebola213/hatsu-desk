@@ -27,6 +27,8 @@ object CardIngest {
      * - `lessonType` はそのまま写す。`probability`（OCR の大／中／小）は数値の
      *   [CardMaster.probability] には入れず、[CardMaster.probabilityLabel] に入れる。
      * - 本文（イベント名・効果・アビリティ）は帯の行のまま持つ（設計 §8.5）。
+     * - 読めなかった帯は null・空リストで表す。`eventName` の空文字は null にし、
+     *   `effects` / `abilities` の空文字セルは落とす（空文字で埋めない。ADR 0023）。
      * - `cardId` を渡さなければ [defaultCardId]。人が差し替えられる前提の既定値。
      */
     fun from(
@@ -37,9 +39,9 @@ object CardIngest {
         cardId = cardId,
         lessonType = detail.lessonType,
         probabilityLabel = detail.probability,
-        eventName = detail.eventName,
-        effects = detail.effects.toList(),
-        abilities = detail.abilities.toList(),
+        eventName = detail.eventName.ifBlank { null },
+        effects = detail.effects.filter { it.isNotBlank() },
+        abilities = detail.abilities.filter { it.isNotBlank() },
         source = "detail",
         detailOk = true,
     )
