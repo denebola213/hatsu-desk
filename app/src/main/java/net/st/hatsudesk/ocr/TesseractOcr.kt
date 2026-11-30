@@ -217,6 +217,79 @@ object TesseractOcr {
     }
 
     /**
+     * 日本語の帯を1行として読む。サポートカード詳細の帯用。
+     *
+     * 層2 の CLI 実測（`jpn` fast、PSM 7・2倍・前処理なし）と同じ条件にする。
+     * 読めなかった（空）ときは空文字を返す。**null にしない**のは、
+     * 帯の位置（何番目の帯か）を呼び出し側で保つため。詰める・捨てる判断は
+     * [CardDetailParser][net.st.hatsudesk.core.parse.CardDetailParser] の側に寄せる。
+     */
+    fun readTextLine(
+        assets: android.content.res.AssetManager,
+        filesDir: File,
+        source: Bitmap,
+        rect: PixelRect,
+    ): String {
+        if (rect.width < 8 || rect.height < 8) return ""
+        val dataPath = TesseractDataSetup.ensureInstalled(assets, filesDir)
+        val api = TesseractDataSetup.newApi(dataPath)
+        return try {
+            readBand(api, source, rect, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+        } catch (error: RuntimeException) {
+            ""
+        } finally {
+            api.recycle()
+        }
+    }
+
+    /**
+     * 日本語のセルをブロックとして読む。1セルが複数行に割れる帯用
+     * （M3-1 のアビリティ6セル。層2 の実測では PSM 6・2倍で読めた）。
+     * 行は改行で区切って返す。失敗・空読みは空文字。
+     */
+    fun readTextBlock(
+        assets: android.content.res.AssetManager,
+        filesDir: File,
+        source: Bitmap,
+        rect: PixelRect,
+    ): String {
+        if (rect.width < 8 || rect.height < 8) return ""
+        val dataPath = TesseractDataSetup.ensureInstalled(assets, filesDir)
+        val api = TesseractDataSetup.newApi(dataPath)
+        return try {
+            readBand(api, source, rect, TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
+        } catch (error: RuntimeException) {
+            ""
+        } finally {
+            api.recycle()
+        }
+    }
+
+    /**
+     * 帯を切り出して2倍に拡大し、[mode] で読む。[readTextLine] / [readTextBlock] と
+     * [readCardDetail][net.st.hatsudesk.ocr.readCardDetail] の共通本体。
+     * 後者は1枚で10帯読むので、API 初期化を使い回すためこちらを直接使う。
+     */
+    internal fun readBand(
+        api: TessBaseAPI,
+        source: Bitmap,
+        rect: PixelRect,
+        mode: Int,
+    ): String {
+        val crop = Bitmap.createBitmap(source, rect.x, rect.y, rect.width, rect.height)
+        val scaled = Bitmap.createScaledBitmap(crop, rect.width * 2, rect.height * 2, true)
+        crop.recycle()
+        try {
+            api.setPageSegMode(mode)
+            api.setImage(scaled)
+            return api.utF8Text.orEmpty()
+        } finally {
+            api.clear()
+            scaled.recycle()
+        }
+    }
+
+    /**
      * 行帯ごとに読み取る。戻り値は行帯と1対1の生テキスト（読めなかった行は空文字のまま残す）。
      * 順位は呼び出し側が `firstRank + index` で付けるので、ここでは詰めない
      * （`:core` の [RankingOcr.parseRows][net.st.hatsudesk.core.parse.RankingOcr.parseRows]

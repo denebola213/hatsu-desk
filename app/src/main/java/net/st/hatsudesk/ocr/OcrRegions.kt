@@ -7,6 +7,8 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import net.st.hatsudesk.core.parse.BandHint
 import net.st.hatsudesk.core.parse.BandRect
+import net.st.hatsudesk.core.parse.CardDetail
+import net.st.hatsudesk.core.parse.CardDetailParser
 
 /** 実測テンプレートの基準画面。`regions.json` の既定値もここから作る。 */
 const val REFERENCE_WIDTH = 1080
@@ -450,4 +452,131 @@ fun loadOrCreate(filesDir: File): LoadedTemplate {
         return LoadedTemplate(template = defaultTemplate(), fromDefaults = true)
     }
     return LoadedTemplate(template = parsed, fromDefaults = false)
+}
+
+/**
+ * サポートカード詳細画面の読み取り領域（M3-1）。
+ *
+ * 実測は 1080×2340 の実キャプチャ `support-detail.png`（層2 の Tesseract CLI）。
+ * 画面A・B とは別画面なので、[RegionTemplate] / [ScreenTemplate] とは別に持つ。
+ *
+ * - [support]: スキルカードサポート帯（レッスン種別と確率）。1行帯で PSM 7。
+ * - [effects]: イベント効果帯。2行それぞれを1帯で PSM 7。
+ *   2行目はイベント名と同じ y 帯にあるが、x で分ける（左が名・右が効果）。
+ * - [eventName]: イベント名帯。1帯で PSM 7。本文としてそのまま残す。
+ * - [abilities]: サポートアビリティ6セル。2列×3行の順（A1..A6 は行優先:
+ *   1行目左・右、2行目左・右、3行目左・右）。1セルが2〜3行に割れるので
+ *   セル全体を切って PSM 6 で読む（行帯に切らない）。
+ *
+ * 帯は 1080×2340 の比率で持つ。カード名・レアリティ・Lv の帯は無い
+ * （白フチ文字で読めない前提。ADR 0021）。
+ */
+@Serializable
+data class CardDetailTemplate(
+    val screen: String = "D",
+    val referenceWidth: Int = 1080,
+    val referenceHeight: Int = 2340,
+    val support: RowBand = RowBand(0.0, 0.0, 0.0, 0.0),
+    val effects: List<RowBand> = emptyList(),
+    val eventName: RowBand? = null,
+    val abilities: List<RowBand> = emptyList(),
+)
+
+/** サポートカード詳細の読み取り結果。判断は `:core` の [CardDetail] が持つ。 */
+data class CardDetailRead(
+    val detail: CardDetail = CardDetail(null, null, "", emptyList(), emptyList()),
+)
+
+/**
+ * サポートカード詳細の既定値。実画面 1080×2340 で測った画素を比率にしたもの。
+ *
+ * 画素の実測（層2 の CLI、PSM 7・2倍・前処理なしで読めた y。括弧内は帯の高さ）:
+ * - サポート帯は x 20..1060、y 710..765（h55）。y 705 では左端が崩れ、710 で完全。
+ * - 効果1行目は x 440..1060、y 910..965（h55）。y 905 では上の罫に掛かり崩れる。
+ * - 効果2行目は x 440..1060、y 1075..1125（h50）。
+ * - イベント名は x 40..470、y 1110..1165（h55）。y 1095 では読めず、1110・1120 で完全。
+ * - アビリティは左 x 20..540 / 右 x 545..1055。行は y 1310..1400（h90）、
+ *   y 1450..1580（h130）、y 1620..1750（h130）。セル内が2〜3行に割れるので
+ *   行ではなくセル全体を切る（層2 の走査で1行帯 h60 では上下の行が混ざる）。
+ *
+ * 帯の位置は目視の見積より 60〜150px 下にあった（実測で決める。目視で決めない）。
+ */
+fun defaultCardDetailTemplate(): CardDetailTemplate {
+    fun band(x: Int, y: Int, w: Int, h: Int) = RowBand(
+        x = x.toDouble() / 1080,
+        y = y.toDouble() / 2340,
+        width = w.toDouble() / 1080,
+        height = h.toDouble() / 2340,
+    )
+    return CardDetailTemplate(
+        support = band(20, 710, 1040, 55),
+        effects = listOf(
+            band(440, 910, 620, 55), // 効果1行目
+            band(440, 1075, 620, 50), // 効果2行目（イベント名と同じ y 帯の右側）
+        ),
+        eventName = band(40, 1110, 430, 55),
+        abilities = listOf(
+            band(20, 1310, 520, 90), // A1（1行目左）
+            band(545, 1310, 510, 90), // A2（1行目右）
+            band(20, 1450, 520, 130), // A3（2行目左）
+            band(545, 1450, 510, 130), // A4（2行目右）
+            band(20, 1620, 520, 130), // A5（3行目左）
+            band(545, 1620, 510, 130), // A6（3行目右）
+        ),
+    )
+}
+
+/**
+ * サポートカード詳細の読み取りを実行する。
+ *
+ * 画面B と違い、**2倍に拡大して読む**。層2 の CLI 実測では等倍で日本語が崩れ、
+ * 2倍・PSM 7（行帯）/ PSM 6（セル）で読めた。拡大は帯ごとに行う
+ * （[TesseractOcr.readBand]。画面全体の拡大は要らない）。
+ *
+ * Tesseract の初期化は1枚ぶん使い回す（10帯あるので帯ごとに作ると遅い）。
+ * 判断（語彙の寄せ）は `:core` の [CardDetailParser] に寄せ、ここでは原文を保つ。
+ */
+fun readCardDetail(
+    assets: android.content.res.AssetManager,
+    filesDir: File,
+    image: File,
+    template: CardDetailTemplate = defaultCardDetailTemplate(),
+): CardDetailRead {
+    val bitmap = android.graphics.BitmapFactory.decodeFile(image.absolutePath) ?: return CardDetailRead()
+    try {
+        val w = bitmap.width
+        val h = bitmap.height
+        val dataPath = TesseractDataSetup.ensureInstalled(assets, filesDir)
+        val api = TesseractDataSetup.newApi(dataPath)
+        try {
+            val lineMode = com.googlecode.tesseract.android.TessBaseAPI.PageSegMode.PSM_SINGLE_LINE
+            val blockMode = com.googlecode.tesseract.android.TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+            fun line(band: RowBand?): String {
+                val rect = band?.let { toPixelRect(it, w, h) } ?: return ""
+                if (rect.width < 8 || rect.height < 8) return ""
+                return runCatching { TesseractOcr.readBand(api, bitmap, rect, lineMode) }.getOrDefault("")
+            }
+            fun cell(band: RowBand): String {
+                val rect = toPixelRect(band, w, h) ?: return ""
+                if (rect.width < 8 || rect.height < 8) return ""
+                return runCatching { TesseractOcr.readBand(api, bitmap, rect, blockMode) }.getOrDefault("")
+            }
+            val support = line(template.support)
+            val effects = template.effects.map { line(it) }
+            val eventName = line(template.eventName)
+            val abilities = template.abilities.map { cell(it) }
+            return CardDetailRead(
+                detail = CardDetailParser.parse(
+                    supportLine = support,
+                    eventName = eventName,
+                    effectLines = effects,
+                    abilityCells = abilities,
+                ),
+            )
+        } finally {
+            api.recycle()
+        }
+    } finally {
+        bitmap.recycle()
+    }
 }
