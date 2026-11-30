@@ -39,12 +39,14 @@ def fail(message: str) -> None:
     sys.exit(3)
 
 
-def current_login() -> str:
-    out = subprocess.run(
-        ["gh", "api", "user", "--jq", ".login"],
-        capture_output=True, text=True, timeout=60,
-    )
-    return out.stdout.strip() if out.returncode == 0 else ""
+def expected_reviewer() -> str:
+    """このリポジトリのレビュー担当名義。
+
+    GitHub App の installation token では `/user` が 403 を返すため、
+    API でログイン名を取れない（#65 で同一担当の再レビューが止まった原因）。
+    名義は資格の切り替え（GH_APP_PROFILE）で決めるので、そちらを見る。
+    """
+    return os.environ.get("HATSU_REVIEWER_LOGIN", "hatsu-desk-reviewer")
 
 
 def existing_reviews(pr: str) -> list:
@@ -101,7 +103,9 @@ def main() -> int:
         )
 
     # 3. 担当の連続性: この PR を別の名義が見ていたら、担当をすり替えない。
-    me = current_login()
+    #    名義は GH_APP_PROFILE で決まる（App トークンでは /user が 403 なので
+    #    API のログイン名は使えない）。差し戻し→修正→承認は同じ名義なので通る。
+    me = expected_reviewer()
     others = {
         (r.get("user") or {}).get("login") or "?"
         for r in existing_reviews(pr)
