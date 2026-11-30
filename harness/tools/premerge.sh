@@ -82,9 +82,21 @@ elif commits and head not in commits:
         "承認後に push したなら再レビューが要る"
     )
 
-# 3. CHANGES_REQUESTED が残っていないか
-if changes:
-    problems.append(f"CHANGES_REQUESTED が残っている（{', '.join(changes)}）。差し戻しを解消してから")
+# 3. CHANGES_REQUESTED が解消されているか
+#    差し戻し → 修正 → 承認は同じ担当が往復する正しい形。
+#    古い CHANGES_REQUESTED が履歴に残っていても、その後の APPROVED が
+#    同じコミットを指していれば解消済みとして通す（#65 で誤停止）。
+latest = max(
+    (str(r.get("submittedAt") or "") for r in reviews),
+    default="",
+)
+latest_changes = [
+    who for r in reviews
+    if (r.get("state") or "").upper() == "CHANGES_REQUESTED"
+    and str(r.get("submittedAt") or "") == latest
+]
+if latest_changes and not approvers:
+    problems.append(f"最新のレビューが差し戻し（{', '.join(latest_changes)}）。差し戻しを解消してから")
 
 # 4. 本文に未達の記述があるか
 body = d.get("body") or ""
