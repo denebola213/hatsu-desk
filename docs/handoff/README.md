@@ -6,14 +6,14 @@
 
 | 項目 | 値 |
 | --- | --- |
-| main | `bc51a36`（PR #57 まで。M2-1 行帯検出 / M2-2 グレード / M2-3 画面B パラメータ / M2-4 編成照合） |
-| テスト | **270件**（`:core` 73 / `:app` 197）failures 0 errors 0 skipped 0 |
+| main | `27c7dd1`（PR #74 まで。M3-1 詳細読み取り）＋ `feat/m3-2-ingest`（PR #76、M3-2 詳細から辞書へ登録。未merge） |
+| テスト | **287件**（`:core` 85 / `:app` 202）failures 0 errors 0 skipped 0 |
 | 実機 | API 37 / 1080×2410 の1台。無線と USB の2経路で見える（同時接続は不可。**現在は未接続**） |
 | 実機で確認済み | 画面Aの6行読み取り（26,547 / 26,342 / 26,216 / 26,201 / 26,197 / 25,950）、保存6件、同じ画像の再保存は重複6件、ロック中でも instrumentation が通る |
-| 層3e（エミュレータ） | API 37 で `OK (19 tests)`（ScreenBDeckTest 6 / ScreenBTest 5 / OcrHeadlessTest 8）。実画像で Vo=1810 / Da=2883 / Vi=1740 / 体力=38、編成10枠の切り出しとハッシュ算出が一致 |
+| 層3e（エミュレータ） | API 37 で `OK (22 tests)`（OcrHeadlessTest 8 / ScreenBTest 5 / ScreenBDeckTest 6 / CardDetailTest 2 / CardIngestRoundTripTest 1）。実画像で Vo=1810 / Da=2883 / Vi=1740 / 体力=38、編成10枠の切り出しとハッシュ算出が一致。M3-2 の往復（S2 の ROI ハッシュで辞書1件を作り `MATCHED`、S1 は `UNREGISTERED`・距離 13）を通す |
 | 検証の癖 | `verify-emulator.sh` は**単独で走らせる**。同じ `hz-work` を使って並行に回すと結果が食い違う（`ABUILD_REMOTE_DIR` を分けない限り直列） |
-| APK | 22,402,950 bytes（Tesseract arm64 で +8.75MiB）、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
-| open の Issue | #30（M2 本体） |
+| APK | 22,419,334 bytes、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
+| open の Issue | #75（M3-2 本体。PR #76 作成済み、未merge） |
 
 M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り込み）は終わっている。**M2 の中身は「画面Bの読み取り」と「M1 から持ち越した2点」**（グレード、行帯の自動検出）。
 
