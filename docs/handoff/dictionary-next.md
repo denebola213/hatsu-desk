@@ -78,6 +78,6 @@
 
 - 別解像度・別端末での座標の当たり（1080×2340 のみ実測）
 - 暗いゲーム画面での読み取り（明るいランキング画面しか通していない）
-- 画面A の自動検出は、今の `ranking.png` fixture では `autoDetected=false`（記録型テストで固定中）。正しい fixture が来たら6行期待値に戻す
+- 画面A の自動検出は `ranking-detail2.png` fixture で `autoDetected=true`・6行期待値に確定済み（`ScreenBTest.rankingScreenStillReadsSixRows`、Issue #43）。`ranking.png` はPアイドル選択画面のため画面A の fixture に使わない
 - 画面B の合計（`+90`）帯は仮置きのまま未実測
 - チャレンジPアイテム・最終所持Pアイテムの矩形は未実測（今回の対象外）
