@@ -23,11 +23,14 @@ data class CardMaster(
     val source: String? = null,
     @SerialName("detail_ok") val detailOk: Boolean = false,
     // イベント名帯の原文（`CardDetail.eventName`）。構造化しない（設計 §8.5）。
-    // 既存の `cards/*.json` には無いので既定は空文字。
-    @SerialName("event_name") val eventName: String = "",
-    // イベント効果帯の原文（帯ごとに1件）。欠けていたら空。
+    // 読めなかったら null（「未取得」）。空文字では書かず、旧形式の空文字が
+    // 来たら null として読む（ADR 0023）。
+    @Serializable(with = BlankAsNullStringSerializer::class)
+    @SerialName("event_name") val eventName: String? = null,
+    // イベント効果帯の原文（帯ごとに1件）。読めた帯だけを並べ、
+    // 読めなかった帯を空文字で埋めない（ADR 0023）。
     val effects: List<String> = emptyList(),
-    // アビリティ6セル帯の原文。欠けていたら空。
+    // アビリティ6セル帯の原文。読めたセルだけを並べる（ADR 0023）。
     val abilities: List<String> = emptyList(),
     // OCR の確率ラベル（大／中／小）。既存の `probability`（`Double?`、wiki 由来の
     // 数値）とは別物なので型を変えず、ラベル側を足す。

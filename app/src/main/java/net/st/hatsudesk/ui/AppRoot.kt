@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import net.st.hatsudesk.data.RunRepository
+import net.st.hatsudesk.ocr.DeckFeature
 
 /** 画面。Navigation ライブラリは入れず、スタックを1つ持つだけで切り替える。 */
 sealed interface Screen {
@@ -30,6 +31,12 @@ sealed interface Screen {
 
     /** M1-c の読み取り確認。キャプチャから Tesseract で読んで保存する。投影タブは変えない。 */
     data object Ocr : Screen
+
+    /** M3-3 の取り込み。未登録の枠に詳細を紐付けて辞書へ登録する。 */
+    data class CardIngest(
+        val slotId: String,
+        val feature: DeckFeature,
+    ) : Screen
 }
 
 @Composable
@@ -81,6 +88,18 @@ fun HatsuDeskApp(repository: RunRepository, filesDir: java.io.File) {
                     filesDir = filesDir,
                     onBack = pop,
                     onSaved = { listGeneration += 1 },
+                    onIngest = { slotId, feature ->
+                        stack = stack + Screen.CardIngest(slotId, feature)
+                    },
+                )
+
+                is Screen.CardIngest -> CardIngestScreen(
+                    repository = repository,
+                    filesDir = filesDir,
+                    slotId = current.slotId,
+                    feature = current.feature,
+                    onBack = pop,
+                    onSaved = { },
                 )
 
                 is Screen.RunDetail -> RunDetailScreen(

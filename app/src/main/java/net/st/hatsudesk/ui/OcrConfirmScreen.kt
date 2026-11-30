@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.st.hatsudesk.core.aggregate.RunIngest
+import net.st.hatsudesk.ocr.DeckFeature
 import net.st.hatsudesk.ocr.DeckKind
 import net.st.hatsudesk.ocr.DeckOutcome
 import net.st.hatsudesk.ocr.DeckRecognizer
@@ -44,6 +45,7 @@ import net.st.hatsudesk.ocr.defaultScreenTemplate
 import net.st.hatsudesk.ocr.memoryRoiFor
 import net.st.hatsudesk.ocr.supportRoiFor
 import net.st.hatsudesk.ocr.undeterminedSlotsLine
+import net.st.hatsudesk.ocr.unregisteredSlotsLine
 import net.st.hatsudesk.core.model.RunDocument
 import net.st.hatsudesk.core.store.CaptureFile
 import net.st.hatsudesk.core.store.CaptureStore
@@ -80,6 +82,7 @@ fun OcrConfirmScreen(
     filesDir: File,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    onIngest: (slotId: String, feature: DeckFeature) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -94,8 +97,10 @@ fun OcrConfirmScreen(
     var rows by remember { mutableStateOf<List<OcrConfirmRow>>(emptyList()) }
     var hasRead by remember { mutableStateOf(false) }
     var readInfo by remember { mutableStateOf<TesseractOcr.OcrRead?>(null) }
-    // 編成枠のうち読めなかった枠（例: `判定できません: S3, M2`）。無ければ null。
-    var deckLine by remember { mutableStateOf<String?>(null) }
+    // 編成枠の読み取り結果（未登録の枠の入口と、保存時の記録に使う）。空なら未読。
+    var deckResults by remember { mutableStateOf<List<DeckSlotResult>>(emptyList()) }
+    // 枠ごとの特徴（取り込み画面へ渡す。白紙・単色で取れない枠は null）。
+    var deckFeatures by remember { mutableStateOf<Map<String, DeckFeature?>>(emptyMap()) }
 
     var rankingId by rememberSaveable { mutableStateOf("") }
     var editInvalid by remember { mutableStateOf(false) }
@@ -131,7 +136,9 @@ fun OcrConfirmScreen(
                 rows = toConfirmRows(result.template.firstRank, result)
                 hasRead = true
                 // 編成枠も同じ画像から読む。失敗しても行の読み取りは残す。
-                deckLine = withContext(Dispatchers.Default) { readDeckLine(image, filesDir) }
+                val deck = withContext(Dispatchers.Default) { readDeckSlots(image, filesDir) }
+                deckResults = deck.results
+                deckFeatures = deck.features
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -160,6 +167,7 @@ fun OcrConfirmScreen(
                     sessionId = newOcrSessionId(),
                     rows = edited,
                     existing = existing,
+                    unregistered = unregisteredOf(deckResults, deckFeatures),
                 )
                 withContext(Dispatchers.IO) {
                     result.runs.forEach { run -> repository.save(RunDocument(run = run)) }
@@ -226,9 +234,20 @@ fun OcrConfirmScreen(
                 readInfo?.let { info ->
                     Text(describeRead(info), style = MaterialTheme.typography.bodySmall)
                 }
-                deckLine?.let { line ->
+                undeterminedSlotsLine(deckResults)?.let { line ->
                     Text(line, style = MaterialTheme.typography.titleSmall)
                 }
+                unregisteredSlotsLine(deckResults)?.let { line ->
+                    Text(line, style = MaterialTheme.typography.titleSmall)
+                }
+                deckResults
+                    .filter { it.outcome == DeckOutcome.UNREGISTERED }
+                    .forEach { result ->
+                        val feature = deckFeatures[result.slot] ?: return@forEach
+                        TextButton(onClick = { onIngest(result.slot, feature) }) {
+                            Text("この枠（${result.slot}）にカードを登録する")
+                        }
+                    }
                 Text(
                     "評価点が読めなかった行は「不明」。埋めれば保存できます。空欄のままは不明として数えます。",
                     style = MaterialTheme.typography.bodySmall,
@@ -288,7 +307,7 @@ fun OcrConfirmScreen(
 }
 
 @Composable
-private fun CapturePicker(captures: List<CaptureFile>, selectedName: String?, onSelect: (String) -> Unit) {
+internal fun CapturePicker(captures: List<CaptureFile>, selectedName: String?, onSelect: (String) -> Unit) {
     Text("画像（新しい順）", style = MaterialTheme.typography.labelMedium)
     Spacer(Modifier.height(4.dp))
     // 件数は 1000 件以下を想定しているが、一覧に出すのは直近の20件に絞る。
@@ -383,49 +402,65 @@ private fun describeRead(result: TesseractOcr.OcrRead): String =
     }
 
 /**
- * 同じ画像から編成10枠を読み、「判定できません: S3, M2」の一行を返す。
+ * 同じ画像から編成10枠を読む。結果と枠ごとの特徴を返す。
  *
- * 読めた枠・未登録の枠はここでは出さない。画像が画面Bでない・辞書が無い・
- * 枠が切れない、のいずれも null（行の読み取りは残す）。ROI の座標は
- * 変えない（ADR 0020 の裁定: 重なりを受け入れる）。
+ * 失敗（画像が画面Bでない・辞書が無い・枠が切れない）のいずれも空
+ * （行の読み取りは残す）。ROI の座標は変えない
+ * （ADR 0020 の裁定: 重なりを受け入れる）。
  */
-private fun readDeckLine(image: File, filesDir: File): String? = runCatching {
-    val bitmap = BitmapFactory.decodeFile(image.absolutePath) ?: return null
+private data class DeckRead(
+    val results: List<DeckSlotResult>,
+    val features: Map<String, DeckFeature?>,
+)
+
+private fun readDeckSlots(image: File, filesDir: File): DeckRead = runCatching {
+    val bitmap = BitmapFactory.decodeFile(image.absolutePath) ?: return DeckRead(emptyList(), emptyMap())
     try {
         val dictionary = DeckRecognizer.load(filesDir)
         val slots = deckSlots(defaultScreenTemplate(), bitmap.width, bitmap.height)
+        val features = mutableMapOf<String, DeckFeature?>()
         val results = slots.map { slot ->
-            val roiRect = if (slot.kind == DeckKind.SUPPORT) {
-                supportRoiFor(slot.rect)
-            } else {
-                memoryRoiFor(slot.rect)
-            } ?: return@map DeckSlotResult(
-                slot = slot.id,
-                kind = slot.kind,
-                outcome = DeckOutcome.UNDETERMINED,
-            )
-            if (roiRect.width < 8 || roiRect.height < 8) {
-                return@map DeckSlotResult(
+            fun undetermined(): DeckSlotResult {
+                features[slot.id] = null
+                return DeckSlotResult(
                     slot = slot.id,
                     kind = slot.kind,
                     outcome = DeckOutcome.UNDETERMINED,
                 )
             }
+            val roiRect = if (slot.kind == DeckKind.SUPPORT) {
+                supportRoiFor(slot.rect)
+            } else {
+                memoryRoiFor(slot.rect)
+            } ?: return@map undetermined()
+            if (roiRect.width < 8 || roiRect.height < 8) {
+                return@map undetermined()
+            }
             val roi = runCatching {
                 Bitmap.createBitmap(bitmap, roiRect.x, roiRect.y, roiRect.width, roiRect.height)
-            }.getOrNull() ?: return@map DeckSlotResult(
-                slot = slot.id,
-                kind = slot.kind,
-                outcome = DeckOutcome.UNDETERMINED,
-            )
+            }.getOrNull() ?: return@map undetermined()
             try {
-                DeckRecognizer.recogniseSlot(slot, roi, dictionary)
+                // 特徴は取り込み画面へ渡すのでここで掴み、照合は
+                // `recogniseSlot` と同じ分岐（`recogniseSlotFromFeature`）に回す。
+                val feature = DeckRecognizer.feature(roi)
+                features[slot.id] = feature
+                DeckRecognizer.recogniseSlotFromFeature(slot, feature, dictionary)
             } finally {
                 if (roi !== bitmap) roi.recycle()
             }
         }
-        undeterminedSlotsLine(results)
+        DeckRead(results, features)
     } finally {
         bitmap.recycle()
     }
-}.getOrNull()
+}.getOrDefault(DeckRead(emptyList(), emptyMap()))
+
+/**
+ * 保存時に run に残す未登録の枠。枠IDとハッシュだけで、画像パスを持たない。
+ */
+private fun unregisteredOf(
+    results: List<DeckSlotResult>,
+    features: Map<String, DeckFeature?>,
+): List<net.st.hatsudesk.core.model.UnregisteredSlot> = results.mapNotNull { result ->
+    net.st.hatsudesk.ingest.unregisteredSlotOf(result, features[result.slot]?.hash)
+}

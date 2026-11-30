@@ -295,4 +295,55 @@ class DeckRecognizerTest {
         assertEquals("判定できません", UNDETERMINED_LABEL)
         assertFalse(UNDETERMINED_LABEL.contains("未取得"))
     }
+
+    @Test
+    fun unregisteredSlotsLineCountsFrames() {
+        fun result(id: String, outcome: DeckOutcome) =
+            DeckSlotResult(slot = id, kind = DeckKind.SUPPORT, outcome = outcome)
+        val results = listOf(
+            result("S1", DeckOutcome.MATCHED),
+            result("S2", DeckOutcome.UNDETERMINED),
+            result("S3", DeckOutcome.UNREGISTERED),
+            result("S5", DeckOutcome.UNREGISTERED),
+        )
+        assertEquals("未登録: S3, S5（2件）", unregisteredSlotsLine(results))
+        assertNull(unregisteredSlotsLine(results.filter { it.outcome != DeckOutcome.UNREGISTERED }))
+        assertNull(unregisteredSlotsLine(emptyList()))
+    }
+
+    @Test
+    fun storedUnregisteredLineMatchesTheLiveLine() {
+        // 保存済み run の表示は読み取り時の行と同じ形（画像パスを持たない）。
+        assertEquals("未登録: S3, S5（2件）", storedUnregisteredLine(listOf("S3", "S5")))
+        assertNull(storedUnregisteredLine(emptyList()))
+    }
+
+    // ---- 辞書の原子保存 ----
+
+    @Test
+    fun saveReplacesTheExistingFileAndLeavesNoTemp() {
+        val filesDir = kotlin.io.path.createTempDirectory(prefix = "deck-save-atomic-").toFile()
+        try {
+            DeckRecognizer.save(filesDir, DeckDictionary())
+            val target = java.io.File(filesDir, DECK_DICTIONARY_FILE)
+            assertTrue(target.isFile)
+            val first = target.readText()
+
+            val dict = DeckDictionary(
+                templates = listOf(DeckTemplate(id = "SP_SSR_0001", hashHex = "0123")),
+            )
+            DeckRecognizer.save(filesDir, dict)
+            assertEquals(
+                deckJsonForTest.encodeToString(DeckDictionary.serializer(), dict),
+                target.readText(),
+            )
+            assertTrue(first != target.readText())
+            // temp（`.deck.json.*.tmp`）が残らない。
+            val leftovers = filesDir.walkTopDown().filter { it.name.endsWith(".tmp") }.toList()
+            assertTrue("temp が残った: $leftovers", leftovers.isEmpty())
+            assertEquals(dict, DeckRecognizer.load(filesDir))
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
 }

@@ -94,10 +94,35 @@ class CardIngestTest {
         val old = """{"card_id":"card-1","kind":"support","name":"x","detail_ok":true}"""
         val back = json.decodeFromString(CardMaster.serializer(), old)
         assertEquals("card-1", back.cardId)
-        assertEquals("", back.eventName)
+        assertNull(back.eventName)
         assertEquals(emptyList(), back.effects)
         assertEquals(emptyList(), back.abilities)
         assertNull(back.probabilityLabel)
+    }
+
+    @Test
+    fun `旧形式の空文字のevent_nameはnullとして読む`() {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val old = """{"card_id":"card-1","event_name":"","detail_ok":true}"""
+        val back = json.decodeFromString(CardMaster.serializer(), old)
+        assertNull(back.eventName)
+    }
+
+    @Test
+    fun `読めなかった帯は空文字で残さない`() {
+        val sparse = detail().copy(eventName = "  ", effects = listOf("", "effect-2", " "), abilities = listOf("ab-1", ""))
+        val master = CardIngest.from(sparse, slotHash = 0x1234L)
+        assertNull(master.eventName)
+        assertEquals(listOf("effect-2"), master.effects)
+        assertEquals(listOf("ab-1"), master.abilities)
+    }
+
+    @Test
+    fun `書き出したJSONに空文字のevent_nameは無い`() {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val sparse = detail().copy(eventName = "", effects = emptyList(), abilities = emptyList())
+        val text = json.encodeToString(CardMaster.serializer(), CardIngest.from(sparse, slotHash = 1L))
+        assertTrue("\"event_name\":\"\"" !in text)
     }
 
     @Test

@@ -14,6 +14,7 @@ import net.st.hatsudesk.core.model.RunIdol
 import net.st.hatsudesk.core.model.RunMemory
 import net.st.hatsudesk.core.model.RunSkill
 import net.st.hatsudesk.core.model.RunSupport
+import net.st.hatsudesk.core.model.UnregisteredSlot
 import java.io.IOException
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.MalformedInputException
@@ -480,5 +481,48 @@ class DocumentStoreTest {
             rejected = true
         }
         assertTrue(rejected)
+    }
+
+    @Test
+    fun `unregisteredの無い旧runも空で読める`() {
+        val root = newRoot()
+        val store = newStore(root)
+        // M3-2 までの runs/<id>.json 相当（unregistered キー無し）。
+        val old = """{"run":{"id":"run-old","ranking_id":"r1","session_id":"s1","rank":1,"eval_point":100}}"""
+        Files.createDirectories(root.resolve("runs"))
+        Files.write(root.resolve("runs/run-old.json"), old.toByteArray(StandardCharsets.UTF_8))
+
+        val back = store.loadRun("run-old")
+        assertEquals(emptyList(), back?.run?.unregistered)
+    }
+
+    @Test
+    fun `unregisteredは枠IDとハッシュだけで往復する`() {
+        val store = newStore()
+        val document = sampleRun("run-unreg", evalPoint = 100).copy(
+            run = sampleRun("run-unreg", evalPoint = 100).run.copy(
+                unregistered = listOf(
+                    UnregisteredSlot(slot = "S3", slotHash = "0123456789abcdef"),
+                    UnregisteredSlot(slot = "S5", slotHash = "fedcba9876543210"),
+                ),
+            ),
+        )
+        store.saveRun(document)
+
+        val back = store.loadRun("run-unreg")
+        assertEquals(document.run.unregistered, back?.run?.unregistered)
+    }
+
+    @Test
+    fun `deleteCardは保存したカードだけ消す`() {
+        val store = newStore()
+        val card = CardMaster(cardId = "card-del", detailOk = true)
+        store.saveCard(card)
+        store.deleteCard("card-del")
+
+        assertNull(store.loadCard("card-del"))
+        assertEquals(emptyList(), store.loadCards())
+        // 無いものを消しても落ちない（後始末の冪等）。
+        store.deleteCard("card-del")
     }
 }

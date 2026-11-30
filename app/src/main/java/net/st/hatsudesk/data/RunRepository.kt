@@ -75,6 +75,14 @@ class RunRepository(filesDir: File) {
     suspend fun save(document: RunDocument) = withContext(Dispatchers.IO) {
         store.saveRun(document)
     }
+
+    suspend fun saveCard(card: CardMaster) = withContext(Dispatchers.IO) {
+        store.saveCard(card)
+    }
+
+    suspend fun deleteCard(cardId: String) = withContext(Dispatchers.IO) {
+        store.deleteCard(cardId)
+    }
 }
 
 /** 構成に出てくるカード ID。アイテムはカード辞書の対象外なので含めない。 */

@@ -1,6 +1,7 @@
 package net.st.hatsudesk.core.aggregate
 
 import net.st.hatsudesk.core.model.Run
+import net.st.hatsudesk.core.model.UnregisteredSlot
 import net.st.hatsudesk.core.parse.RankingRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,5 +122,37 @@ class RunIngestTest {
         assertEquals(1, result.runs.size)
         assertEquals(0, result.skippedDuplicate)
         assertEquals(0, result.skippedUnknown)
+    }
+
+    @Test
+    fun `未登録の枠は保存する全runに付く`() {
+        val slots = listOf(
+            UnregisteredSlot(slot = "S3", slotHash = "0123456789abcdef"),
+            UnregisteredSlot(slot = "S5", slotHash = "fedcba9876543210"),
+        )
+        val result = RunIngest.collect(
+            rankingId = "r1",
+            sessionId = "s1",
+            rows = listOf(row(1, 26547), row(2, 26342)),
+            existing = emptyList(),
+            unregistered = slots,
+        )
+
+        assertEquals(2, result.runs.size)
+        assertTrue(result.runs.all { it.unregistered == slots })
+        // 画像パスは持たない（枠IDとハッシュだけ）。
+        assertTrue(result.runs.all { run -> run.unregistered.all { it.slot.isNotBlank() && it.slotHash.isNotBlank() } })
+    }
+
+    @Test
+    fun `未登録を渡さなければ空のまま`() {
+        val result = RunIngest.collect(
+            rankingId = "r1",
+            sessionId = "s1",
+            rows = listOf(row(1, 26547)),
+            existing = emptyList(),
+        )
+
+        assertEquals(emptyList(), result.runs.single().unregistered)
     }
 }

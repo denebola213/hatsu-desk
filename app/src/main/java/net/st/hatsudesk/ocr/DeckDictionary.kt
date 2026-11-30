@@ -101,6 +101,29 @@ fun undeterminedSlotsLine(results: List<DeckSlotResult>): String? {
     return if (names.isEmpty()) null else "$UNDETERMINED_LABEL: ${names.joinToString(", ")}"
 }
 
+/** 未登録の枠の出し方（`undeterminedSlotsLine` の流儀。件数を添える）。 */
+private const val UNREGISTERED_LABEL = "未登録"
+
+/**
+ * 編成の読み取りで未登録だった枠の一行。例: `未登録: S3, S5（2件）`。
+ *
+ * 枠IDと件数だけで、画像パス・ハッシュは出さない。保存済みの run を見るときは
+ * [storedUnregisteredLine]（`run.unregistered` から同じ形を作る）。
+ */
+fun unregisteredSlotsLine(results: List<DeckSlotResult>): String? =
+    unregisteredLine(results.filter { it.outcome == DeckOutcome.UNREGISTERED }.map { it.slot })
+
+/**
+ * 保存済みの `run.unregistered` から同じ一行を作る。キャプチャを消しても
+ * 壊れない（画像パスを持たないため）。
+ */
+fun storedUnregisteredLine(slots: List<String>): String? = unregisteredLine(slots)
+
+private fun unregisteredLine(names: List<String>): String? {
+    if (names.isEmpty()) return null
+    return "$UNREGISTERED_LABEL: ${names.joinToString(", ")}（${names.size}件）"
+}
+
 /** 1枠ぶんの読み取り結果。枠番号（S1..S6 / M1..M4）付き。 */
 data class DeckSlotResult(
     val slot: String,
@@ -373,7 +396,29 @@ object DeckRecognizer {
     fun save(filesDir: File, dictionary: DeckDictionary) {
         val file = File(filesDir, DECK_DICTIONARY_FILE)
         file.parentFile?.mkdirs()
-        file.writeText(deckJsonForTest.encodeToString(DeckDictionary.serializer(), dictionary))
+        // 書き込み途中で落ちても辞書が半端にならないよう、一時ファイルに書いて
+        // rename で置き換える（`:core` の `DocumentStore.writeAtomically` と同じ考え方）。
+        val temp = File.createTempFile(".${file.name}.", ".tmp", file.parentFile)
+        try {
+            temp.writeText(deckJsonForTest.encodeToString(DeckDictionary.serializer(), dictionary))
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                // temp と file は同一ディレクトリなので通常は起きないが、環境次第で落とさない。
+                java.nio.file.Files.move(
+                    temp.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } finally {
+            temp.delete()
+        }
     }
 
     /**

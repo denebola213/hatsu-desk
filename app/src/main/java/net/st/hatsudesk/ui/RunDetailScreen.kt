@@ -25,6 +25,7 @@ import net.st.hatsudesk.core.model.CardMaster
 import net.st.hatsudesk.core.model.RunSkill
 import net.st.hatsudesk.data.RunDetailData
 import net.st.hatsudesk.data.RunRepository
+import net.st.hatsudesk.ocr.storedUnregisteredLine
 
 /**
  * 構成詳細。1件を木として読み、取れていない値は「不明」、辞書に無いカードは
@@ -84,6 +85,9 @@ private fun RunDetailBody(detail: RunDetailData) {
             Field("グレード", run.grade ?: "不明", Modifier.weight(1f))
         }
         Field("メモ", run.note ?: "不明")
+        storedUnregisteredLine(run.unregistered.map { it.slot })?.let { line ->
+            Field("未登録の枠", line)
+        }
 
         SectionTitle("Pアイドル")
         val idol = document.idol
