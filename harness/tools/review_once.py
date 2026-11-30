@@ -46,7 +46,14 @@ def expected_reviewer() -> str:
     API でログイン名を取れない（#65 で同一担当の再レビューが止まった原因）。
     名義は資格の切り替え（GH_APP_PROFILE）で決めるので、そちらを見る。
     """
+    # App が投稿したレビューの名義には "[bot]" が付く（実測）。
+    # 設定値は素の名前で持ち、比較するときだけサフィックスを除く。
     return os.environ.get("HATSU_REVIEWER_LOGIN", "hatsu-desk-reviewer")
+
+
+def review_login(login: str) -> str:
+    """GitHub App のレビュー名義から bot サフィックスを除く。"""
+    return login[:-5] if login.endswith("[bot]") else login
 
 
 def existing_reviews(pr: str) -> list:
@@ -107,9 +114,9 @@ def main() -> int:
     #    API のログイン名は使えない）。差し戻し→修正→承認は同じ名義なので通る。
     me = expected_reviewer()
     others = {
-        (r.get("user") or {}).get("login") or "?"
+        review_login((r.get("user") or {}).get("login") or "?")
         for r in existing_reviews(pr)
-        if ((r.get("user") or {}).get("login") or "") != me
+        if review_login((r.get("user") or {}).get("login") or "") != me
     }
     if others:
         fail(
