@@ -13,7 +13,7 @@
 | 層3e（エミュレータ） | API 37 で `OK (23 tests)`（OcrHeadlessTest 8 / ScreenBTest 5 / ScreenBDeckTest 6 / CardDetailTest 2 / CardIngestRoundTripTest 2）。実画像で Vo=1810 / Da=2883 / Vi=1740 / 体力=38、編成10枠の切り出しとハッシュ算出が一致。M3-2 の往復（S2 の ROI ハッシュで辞書1件を作り `MATCHED`、S1 は `UNREGISTERED`・距離 13）と対称確認（S1 辞書で S1 `MATCHED`・S2 `UNREGISTERED`）を通す。M3-3 の取り込み画面の経路（選択→読み取り→保存→照合）は層1 の `CardIngestSessionTest` で回し、層3e では実画像で同じ材料（詳細＋枠 ROI）を通す |
 | 検証の癖 | `verify-emulator.sh` は**単独で走らせる**。同じ `hz-work` を使って並行に回すと結果が食い違う（`ABUILD_REMOTE_DIR` を分けない限り直列） |
 | APK | 22,452,161 bytes、権限増加なし、署名 `a1f13856…`（`~/.android/hatsu-desk/debug.keystore`、**ビルド環境の外に置いてある**） |
-| open の Issue | #77（M3-3 本体。PR 作成、未merge） |
+| open の Issue | #77（M3-3 本体。PR #78 作成済み、未merge） |
 
 M0（手入力・一覧）と M1（投影・取得ボタン・画面Aの取り込み）は終わっている。**M2 の中身は「画面Bの読み取り」と「M1 から持ち越した2点」**（グレード、行帯の自動検出）。
 
