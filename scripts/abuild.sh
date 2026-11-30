@@ -26,6 +26,17 @@ SSH=(ssh -F "$SSH_CONFIG" -o BatchMode=yes)
 TASKS=("$@")
 [ ${#TASKS[@]} -eq 0 ] && TASKS=(assembleDebug)
 
+# :app の testDebugUnitTest は :core の test を走らせないので、頼まれたときだけ :core:test を足す。
+HAS_APP_TEST=0; HAS_CORE_TEST=0
+for t in "${TASKS[@]}"; do
+  case "$t" in *testDebugUnitTest*) HAS_APP_TEST=1;; esac
+  case "$t" in :core:test|test|:core:testDebugUnitTest) HAS_CORE_TEST=1;; esac
+done
+if [ "$HAS_APP_TEST" -eq 1 ] && [ "$HAS_CORE_TEST" -eq 0 ]; then
+  TASKS+=(":core:test")
+  echo "== :core:test を足した（:app のテストは :core を走らせない）"
+fi
+
 # --- リモートモード: 同期してビルドホストの自分自身を local モードで呼ぶ ---
 if [ "$HOST" != "local" ]; then
   echo "== 同期: $PROJ -> $HOST:$REMOTE_DIR"

@@ -258,6 +258,26 @@ class DeckRecognizerTest {
     }
 
     @Test
+    fun addAndSavePersistsOneEntryAndOverwritesWithoutDuplication() {
+        val filesDir = kotlin.io.path.createTempDirectory(prefix = "deck-add-save-").toFile()
+        try {
+            var dict = DeckDictionary()
+            dict = DeckRecognizer.addAndSave(filesDir, dict, feature(0x1111), "SP_SSR_0001")
+            var loaded = DeckRecognizer.load(filesDir)
+            assertEquals(1, loaded.templates.size)
+            assertEquals(1, loaded.templates[0].samples)
+            // 同じ id を2回足しても重複しない（上書き・samples 加算）。
+            dict = DeckRecognizer.addAndSave(filesDir, dict, feature(0x2222), "SP_SSR_0001")
+            loaded = DeckRecognizer.load(filesDir)
+            assertEquals(1, loaded.templates.size)
+            assertEquals(0x2222L.let { java.lang.Long.toUnsignedString(it, 16) }, loaded.templates[0].hashHex)
+            assertEquals(2, loaded.templates[0].samples)
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun unsignedHashHexRoundTrips() {
         // 最上位ビットの立つ pHash も辞書に書ける（符号付き toLong では落ちる）
         val hash = -1L // 0xFFFF_FFFF_FFFF_FFFF

@@ -377,6 +377,23 @@ object DeckRecognizer {
     }
 
     /**
+     * 1件を足してそのまま保存する（辞書育成の本番経路）。同じ管理IDなら
+     * [add] の規則で上書き（重複なし・`samples` 加算）してから書く。
+     *
+     * @return 保存した後の辞書（[add] の戻りと同じ）。
+     */
+    fun addAndSave(
+        filesDir: File,
+        dictionary: DeckDictionary,
+        feature: DeckFeature,
+        id: String,
+    ): DeckDictionary {
+        val next = add(dictionary, feature, id)
+        save(filesDir, next)
+        return next
+    }
+
+    /**
      * 1件を辞書に足す。同じ管理IDが既にあれば、ハッシュを平均せず**代表を差し替える**
      * （pHash の平均は意味を持たない）。枚数だけ数える。
      */
