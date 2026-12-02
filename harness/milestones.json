@@ -1,0 +1,27 @@
+{
+  "_comment": "gate.py run --milestone <name> が読む。パスはリポジトリ直下から。tests は repo 直下で実行する。",
+  "default": {
+    "brief": "docs/handoff/brief.md",
+    "report": null
+  },
+  "M3": {
+    "brief": "docs/handoff/brief.md",
+    "report": "docs/handoff/report-M3.md",
+    "tests": [
+      ["python3", "harness/tests/test_check_claim.py"]
+    ]
+  },
+  "M4": {
+    "brief": "docs/handoff/brief.md",
+    "report": "docs/handoff/report-M4.md",
+    "claim": "docs/claims/m4.md",
+    "artifacts": [
+      "out/stage-*.png"
+    ],
+    "tests": [
+      ["python3", "harness/tests/test_check_claim.py"],
+      ["python3", "harness/tests/test_gate.py"],
+      ["python3", "harness/tests/test_milestone_guard.py"]
+    ]
+  }
+}

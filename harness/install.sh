@@ -71,6 +71,10 @@ hooks:
       command: "$HH/agent-hooks/adb_guard.py"
       timeout: 15
       fail_closed: true
+    - matcher: "terminal"
+      command: "$HH/agent-hooks/milestone_guard.py"
+      timeout: 150
+      fail_closed: true
   post_tool_call:
     - matcher: "terminal"
       command: "$HH/agent-hooks/audit_log.py"
@@ -89,6 +93,7 @@ path, hooks = Path(sys.argv[1]), Path(sys.argv[2])
 want = [
     ("pre_tool_call", str(hooks / "git_guard.py")),
     ("pre_tool_call", str(hooks / "adb_guard.py")),
+    ("pre_tool_call", str(hooks / "milestone_guard.py")),
     ("post_tool_call", str(hooks / "audit_log.py")),
 ]
 data = {"approvals": []}

@@ -158,10 +158,17 @@ def _pr(**over):
 
 MERGE_CASES = [
     ({"FAKE_PR": _pr()}, "allow", "承認1件・先頭一致"),
+    # 並列レビュー（別名義）は止める。件数ではなく名義の種類で見る。
+    ({"FAKE_PR": _pr(reviews=[
+        {"state": "APPROVED", "author": {"login": "reviewer"}, "commit": {"oid": _HEAD}},
+        {"state": "APPROVED", "author": {"login": "other"}, "commit": {"oid": _HEAD}},
+    ])}, "block", "別名義の並列承認"),
+    # 同じ担当の2周目（差し戻し→修正→承認）は正しい形なので通す。
+    # ここを止めると、直した PR ほどマージできなくなる。
     ({"FAKE_PR": _pr(reviews=[
         {"state": "APPROVED", "author": {"login": "reviewer"}, "commit": {"oid": _HEAD}},
         {"state": "APPROVED", "author": {"login": "reviewer"}, "commit": {"oid": _HEAD}},
-    ])}, "block", "承認が2件（並列レビュー）"),
+    ])}, "allow", "同じ担当の再承認"),
     ({"FAKE_PR": _pr(reviewDecision="REVIEW_REQUIRED", reviews=[])}, "block", "未承認"),
     ({"FAKE_PR": _pr(headRefOid="b" * 40)}, "block", "承認後に push した"),
     ({"FAKE_PR": _pr(isDraft=True)}, "block", "ドラフト"),
