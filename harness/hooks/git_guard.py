@@ -252,9 +252,13 @@ def gate_merge(args, policy, cwd):
         oid = ((r.get("commit") or {}).get("oid")) or ""
         if oid:
             approved_commits.add(oid)
-    if len(approvals) > 1:
+    # 数えるのは「名義の種類」であって提出回数ではない。同じ担当が
+    # 差し戻し→修正→承認と2周するのは正しい形で、そこまで止めると
+    # 直せない PR ができる。止めたいのは別名義の並列承認（PR #60）。
+    if len(set(approvals)) > 1:
         block(
-            f"PR #{pr} の承認が {len(approvals)} 件ある（{', '.join(approvals)}）。"
+            f"PR #{pr} の承認が別名義で {len(set(approvals))} 人ある"
+            f"（{', '.join(sorted(set(approvals)))}）。"
             "レビュー担当は1本に絞る。並列に走らせた痕跡なのでマージしない。"
         )
     head = data.get("headRefOid") or ""
