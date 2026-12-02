@@ -30,6 +30,11 @@ CASES = [
     ("報告 good", ["report", BRIEF, str(FIX / "report-good.md")], 0, []),
     ("報告 忘却", ["report", BRIEF, str(FIX / "report-forgot.md")], 1, ["忘却", "A2"]),
     ("報告 独断", ["report", BRIEF, str(FIX / "report-decided.md")], 1, ["独断", "承認"]),
+    # レビューで見つかった抜け道2つ。ここが素通りするとゲートの意味が無くなる。
+    ("報告 対象外", ["report", BRIEF, str(FIX / "report-exempt.md")], 1, ["独断", "S1"]),
+    ("報告 否定形", ["report", BRIEF, str(FIX / "report-negated.md")], 1, ["独断", "S1"]),
+    # 止めるだけの門は壊れている。通る側も固定する。
+    ("報告 承認済", ["report", BRIEF, str(FIX / "report-approved.md")], 0, []),
 ]
 
 

@@ -10,15 +10,24 @@ esac
 export GH_APP_ID GH_APP_INSTALLATION_ID
 export GH_APP_KEY="$H/secrets/$key"
 
+# 実体の場所は環境で変わる。固定パスは最後の受け皿にする。
+# PATH に自分自身（このラッパー）が入っていても再帰しないよう、候補を明示して探す。
+GH=${GH_BIN:-}
+[ -z "$GH" ] && for c in /usr/local/bin/gh "$HOME/.local/bin/gh" /usr/bin/gh; do
+  [ -x "$c" ] && GH="$c" && break
+done
+[ -n "$GH" ] || { echo "gh が見つからない。GH_BIN で指定する" >&2; exit 127; }
+PY=${PY_BIN:-$(command -v python3 || echo /usr/local/bin/python3)}
+
 # レビューの投稿は「1人・直列・review 名義」を強制する門を通す。
 # 名義の検査にはログイン名が要るので、先にトークンを取って環境に入れる。
 case "${1:-} ${2:-}" in
   "pr review")
-    tok=$(/usr/local/bin/python3 "$dir/gh-app-token.py" --token)
-    GH_TOKEN="$tok" PATH="$PATH:/usr/local/bin" \
-      /usr/local/bin/python3 "$dir/review_once.py" "$@"
+    tok=$("$PY" "$dir/gh-app-token.py" --token)
+    GH_TOKEN="$tok" PATH="$(dirname "$GH"):$PATH" \
+      "$PY" "$dir/review_once.py" "$@"
     exit $?
     ;;
 esac
 
-exec /usr/local/bin/python3 "$dir/gh-app-token.py" -- gh "$@"
+exec "$PY" "$dir/gh-app-token.py" -- "$GH" "$@"

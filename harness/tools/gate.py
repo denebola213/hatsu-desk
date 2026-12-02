@@ -47,15 +47,34 @@ import subprocess
 import sys
 from pathlib import Path
 
-STATUS_OK = ("完了", "済", "done")
 STATUS_OPEN = ("未決", "保留", "未着手", "todo")
 APPROVED = re.compile(r"承認|approved|ユーザーok|user ok", re.I)
+# 「承認は得ていない」「未承認」「承認待ち」を承認と読まない。
+# 部分一致だけだと、否定形の根拠でも停止項目が通ってしまう（レビューで実測）。
+NEGATED_APPROVAL = re.compile(
+    r"未承認|承認なし|承認待ち|承認はない|承認(は|を)?(得|し)てい?な|not\s*approved|unapproved", re.I)
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 ROW_RE = re.compile(r"^\|(.+)\|\s*$")
 
 
 def norm(s: str) -> str:
     return re.sub(r"[`*\s]", "", s)
+
+
+def is_open(status: str) -> bool:
+    """まだ決めていないと言い切れる状態か。
+
+    「完了」だけでなく「対象外」も片付けたという主張なので、停止項目では
+    どちらも承認を要求する。対象外を逃げ道にすると、全項目を対象外にすれば
+    ゲートが無意味になる（レビューで実測）。
+    """
+    return any(k in status for k in STATUS_OPEN)
+
+
+def approved(text: str) -> bool:
+    if NEGATED_APPROVAL.search(text):
+        return False
+    return bool(APPROVED.search(text))
 
 
 def sections(text: str) -> dict[str, str]:
@@ -186,8 +205,7 @@ def check_report(items: dict, status: dict, ctx: dict, extra_problems: list) -> 
         st = status.get(ident, "")
         ev = evidence.get(ident, "")
         if item["kind"] == "stop":
-            done = any(k in st for k in STATUS_OK)
-            if done and not APPROVED.search(st + " " + ev):
+            if not is_open(st) and not approved(st + " " + ev):
                 problems.append(
                     f"{ident} は停止項目なのに、承認の記載なしで「{st}」になっている（独断）"
                     f"\n    → 問い: {item.get('reason', '')[:60]}"
@@ -196,7 +214,7 @@ def check_report(items: dict, status: dict, ctx: dict, extra_problems: list) -> 
 
     changed = extra.get("changed", "")
     if changed and not re.fullmatch(r"(なし|無し|none|-|—)", changed.strip()):
-        if not APPROVED.search(changed):
+        if not approved(changed):
             problems.append(
                 "裁定を変えた点が「なし」以外なのに、承認の記載が無い"
                 "\n    → 変更案として併記し、確定は人間に返す")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pre_tool_call: commit / push / PR 作成の直前にマイルストーンゲートを通す。
+"""pre_tool_call: push / PR 作成・マージの直前にマイルストーンゲートを通す。
 
 なぜ要るか:
     規律を SKILL.md に書いても守られなかった（M4）。文書は読まれるが、
@@ -24,7 +24,7 @@ from pathlib import Path
 
 TRIGGER = re.compile(
     r"(?:^|[;&|]\s*)(?:git\s+(?:-\S+\s+\S+\s+)*push"
-    r"|gh\s+pr\s+(?:create|merge|edit|review))", re.M)
+    r"|gh\s+pr\s+(?:create|merge))", re.M)
 
 TIMEOUT = 120
 
@@ -34,7 +34,8 @@ def repo_root(text: str, cwd: str) -> Path | None:
     base = cwd or os.getcwd()
     m = re.search(r"git\s+-C\s+(\S+)", text)
     if m:
-        base = os.path.expanduser(m.group(1).strip("'\""))
+        p = os.path.expanduser(m.group(1).strip("'\""))
+        base = p if os.path.isabs(p) else os.path.join(base, p)
     try:
         out = subprocess.run(["git", "-C", base, "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, timeout=10)
