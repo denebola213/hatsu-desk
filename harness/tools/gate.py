@@ -53,6 +53,8 @@ APPROVED = re.compile(r"承認|approved|ユーザーok|user ok", re.I)
 # 部分一致だけだと、否定形の根拠でも停止項目が通ってしまう（レビューで実測）。
 NEGATED_APPROVAL = re.compile(
     r"未承認|承認なし|承認待ち|承認はない|承認(は|を)?(得|し)てい?な|not\s*approved|unapproved", re.I)
+# #81-3: 文・節の区切りは句読点・括弧・改行。係り受け解析は行わない。
+SEGMENT_RE = re.compile(r"[。．.！!？?、，,；;：:（）()\n]+")
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 ROW_RE = re.compile(r"^\|(.+)\|\s*$")
 
@@ -72,9 +74,16 @@ def is_open(status: str) -> bool:
 
 
 def approved(text: str) -> bool:
-    if NEGATED_APPROVAL.search(text):
-        return False
-    return bool(APPROVED.search(text))
+    """文・節単位で承認を判定する（#81-3）。
+
+    1つの節に承認語と否定形が同居するときだけ否認する。別の節にある
+    否定形は承認を打ち消さない。区切りは句読点・括弧・改行。
+    係り受け解析や構文解析は行わない。
+    """
+    for seg in SEGMENT_RE.split(text):
+        if APPROVED.search(seg) and not NEGATED_APPROVAL.search(seg):
+            return True
+    return False
 
 
 def sections(text: str) -> dict[str, str]:
