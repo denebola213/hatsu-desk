@@ -4,24 +4,36 @@
 
 ---
 
-apps/hatsu-desk の `docs/handoff/README.md`、`docs/handoff/dictionary-next.md` と Issue #50 から始めてください。
+apps/hatsu-desk の `docs/handoff/README.md` と `docs/handoff/brief.md`、Issue **#79 / #81 / #50** から始めてください。
 
-現在地は main `ce2ee81`。**M3 は #73 → #75 → #77 で一通り閉じた**（詳細の読み取り、辞書への登録、取り込み画面と未登録の記録）。層1 は **307件** failures 0、層3e は **`OK (23 tests)`**、APK 22,452,161 bytes、署名 `a1f13856…`。開いている Issue は #50 だけ。
+現在地は main `4766b22`（PR #80 まで）。M3 は #73 → #75 → #77 で閉じている。**PR #80 でハーネスに判断の門が入った**ので、作業の始め方と終え方が前回までと違います。まず現状確認だけをしてから動いてください。git の HEAD、開いている Issue、直近の PR を `harness/tools/gh` で確かめ、このプロンプトと違ったら文書より実物を正とします。
 
-次のセッションでは、まず現状確認だけをしてから動いてください。git の HEAD、開いている Issue、直近の PR の状態を `harness/tools/gh` で確かめ、このプロンプトの記述と違ったら文書より実物を正として扱ってください。
+## 最初に読むもの
+
+1. `docs/handoff/brief.md` — 指示台帳。裁定（A）・停止（S）・確認（C）が ID で並んでいる。**指示が来たらその場でこの表に足す**
+2. `harness/skills/agent-dev-org/SKILL.md` の規則5〜7 — 台帳・停止と確認の二分・マイルストーンゲート
+3. `docs/handoff/report-template.md` — 報告の型
+
+## 新しく入った仕組み（知らないと詰まる）
+
+- 報告は `docs/handoff/report-<M>.md` に書き、**台帳の全 ID を `## 指示の消化` に並べる**。1つでも落ちると「忘却」として門が落ちる
+- 停止（S）の項目は、根拠に承認を書かない限り「完了」にできない（「独断」として落ちる）
+- `python3 harness/tools/gate.py run` で門を手で回せる。マイルストーンは**枝名**で決まる（`feat/m4-*` → M4、番号の無い枝 → `default`＝台帳のみ検査）
+- `git push` と `gh pr create` の直前に `milestone_guard.py` が自動で門を回す。落ちるとブロック文に**未決の停止項目が再掲される**ので、その場で台帳を読み直すことになる
+- 逃げ道の `HARNESS_GATE=off` はゲート自体を直すときだけ。常用しない
+
+前回 M4 でやらかしたのは「Tesseract では実現できない」を探索軸を閉じたつもりで確定し、Issue の推奨まで書き換えたこと。この門はその再発を止めるために入っている。
 
 ## 守る判断（ユーザーの明示的指示。上書きしない）
 
-- **カード辞書の登録は人間がリリース時に行う。エージェントは辞書を埋めない。** エージェントがやるのは下準備（閾値の実測、ROI の作り直し、空枠の撮影、正解ラベルの対応表を用意すること）まで。「次は辞書を埋める」と書くときは実行主体が人間だと明記する
-- **レビューは1本・直列。** 複数レビュアーを並走させない。観点を変えるなら同じ担当に2周させる
-- **マージ判断と再レビュー判断はリーダー（あなた）が行う。** 子の判定に納得できなければ、別の子を新規に走らせるのでなく `GH_APP_PROFILE=review` でリーダーが差し戻し／承認を出す（同じ名義なので門を通る）。ただしリーダーが自分でコードを書いた PR は承認しない
+- **カード辞書の登録は人間がリリース時に行う。** エージェントは下準備（閾値の実測、ROI の作り直し、空枠の撮影、正解ラベルの対応表）まで
+- **レビューは1本・直列。** 観点を変えるなら同じ担当に2周させる
+- **マージ判断と再レビュー判断はリーダーが行う。** ただし自分で書いた PR は承認しない（`review_once.py` が名義と直列性を強制する）
 - 人間の判断が必要な箇所は**箇条書き**で出す。些細な確認で止まらない
 
 ## 役割分担
 
-リーダー（あなた）／設計／実装／レビューを分ける。受け渡しは Issue と PR だけ。子を起動する前に `harness/tools/check_brief.py <role> <file>` で必須項目を機械検査する。レビューは `harness/tools/say_free.sh` で空きを確認し、`review_once.py`（`gh` ラッパー経由）で名義と直列性を強制する。詳細は `harness/skills/agent-dev-org/SKILL.md`。
-
-子は質問できない。裁定が要る点が出たら、推測で進めず PR を作らずに止めて報告させる（どの指示文にもこの一文を入れる）。
+リーダー（あなた）／設計／実装／レビューを分ける。受け渡しは Issue と PR だけ。子を起動する前に `harness/tools/check_brief.py <role> <file>` で必須項目を機械検査する。子は質問できないので、どの指示文にも「裁定が要る点は推測で進まず、PR を作らずに止めて報告する」を入れる。
 
 ## 触ってはいけない
 
@@ -36,7 +48,7 @@ apps/hatsu-desk の `docs/handoff/README.md`、`docs/handoff/dictionary-next.md`
 
 - 元: `${HERMES_HOME}/fixtures/hatsu-desk/screens/*.png`（7枚、リポジトリ外）
 - 確認用コピー: `/workspace/scratch/hatsu-desk-screens/`
-- **画面A は `ranking-detail2.png`。`ranking.png` は Pアイドルを選択する画面で、画面A の fixture には使わない**（Issue #43 で訂正済み）
+- 画面A は `ranking-detail2.png`。`ranking.png` は Pアイドル選択画面なので fixture に使わない（Issue #43 で訂正済み）
 - 実測メモ: `/workspace/scratch/m3-probe/MEASUREMENTS.md`（**ゲーム文言を含むのでリポジトリに置かない**）
 
 ## 検証
@@ -44,24 +56,35 @@ apps/hatsu-desk の `docs/handoff/README.md`、`docs/handoff/dictionary-next.md`
 ```
 bash scripts/abuild.sh lint testDebugUnitTest assembleDebug   # ログへ落として exit code を見る
 bash scripts/verify-emulator.sh                                # 層3e。API は API=26 で切替
+python3 harness/tests/test_gate.py
+python3 harness/tests/test_milestone_guard.py
+python3 harness/tests/test_hooks.py
+python3 harness/tests/test_review_policy.py
 ```
 
-パイプ越しに `tail` すると exit code が偽になるので、必ずリダイレクトして判定する。`abuild.sh` はテスト系タスクを頼まれると `:core:test` を自動付加する（`:app` のテストは `:core` を走らせないため）。件数は `*/build/test-results/*/*.xml` の合計で数える。
+パイプ越しに `tail` すると exit code が偽になるので、必ずリダイレクトして判定する。件数は `*/build/test-results/*/*.xml` の合計で数える。
 
 ## 人間の判断が要る箇所（箇条書きで出す）
 
-- **辞書の登録そのもの**（リリース時、人間が行う）。取り込み画面（M3-3）から、未登録の枠に詳細キャプチャを紐付けて登録できる。`card_id` は既定 `CD-<hash16>` で、seesaawiki の管理IDに差し替えられる
-- Issue #50（同一カードの自己一致を測る）を進めるか。**同一カードが詳細と編成の両方に写っている組を1つ見つけて実測済み**（素の切り出しで距離19、窓を合わせて7、別カードは探索しても10〜12）。切り出し規則の一般化には実画像（同一カードの対）がもう2〜3組要る。詳細は #50 のコメント2本
-- 空枠の見た目（実画面7枚に実例が無く、未取得の確定判定器は見送り中）
-- 実機での手触りが未確認（取り込み画面は状態機械のテスト＋層3e で通しており、Compose の操作テストは無い）
+- **Issue #81 の2点**: 門番の残り3件を3つとも直すか、3番（否定形で承認が落ちる）だけ直すか。3番の直し方を文単位にするか、係り受けまで見るか
+- **Issue #50 を進めるか**: 同一カードの自己一致。実画像（同一カードの対）がもう2〜3組必要で、調達は人間の仕事
+- **空枠の見た目**: 実画面7枚に実例が無く、未取得の確定判定器は見送り中
+- **数字専用の分類器を足すか**: M4 で独断しかけた論点。依存が増える
+- **取り込み画面の実機確認をどの段で行うか**: 層3e は画面操作を自動化していない
+- **辞書の登録そのもの**: リリース時、人間が行う
 
 ## 次にやるなら（優先順）
 
-1. **実機確認**: 取り込み画面を実機で1周（未登録の枠 → 詳細キャプチャ → 登録 → MATCHED 表示）。層3e では画面操作を自動化していない
-2. **未検証の穴**: API 26 での層3e、arm64（`ABI=arm64-v8a`）、別解像度の端末で帯が外れないか
-3. **レビューの持ち越し**（受入条件外、PR #78 の品質提案）: `CardIngestSave` の削除失敗時の挙動を ADR に明記、null の encode→decode 一致の直接 assert、層3e が実の保存経路（`CardIngestSave`）を通っていない点の結合（q4）
-4. **ハーネス**: 成果物の rsync-back に `--delete` を入れて古い XML の残留を断つ。リリース前は `--rerun-tasks` で実走させる（FROM-CACHE の緑を当てにしない）
-5. Issue #50 を進めるなら、実画像の追加が先（エージェントだけでは閉じない）
+1. **Issue #81 の3番**（否定形の倒れ方）。門を外させる力が一番強い
+2. **M4-0（#79）の続き**。前回の誤結論の反省として、未探索の軸を `docs/claims/` に書き、反証実験を1つ添えてから判定する
+3. **実機確認**: 取り込み画面を1周（未登録の枠 → 詳細キャプチャ → 登録 → MATCHED 表示）
+4. **未検証の穴**: API 26 での層3e、arm64、別解像度
+
+## この環境固有の運用メモ
+
+- `gh` は `harness/tools/gh` 経由。実体は `$HOME/.local/bin/gh`（`/usr/local/bin` には無い）。ラッパーは `GH_BIN` で上書きできる
+- 鍵が `Permission denied` になったら SELinux の MCS カテゴリずれ。コンテナ再作成で起きる。ホスト（`ssh fcos`）で
+  `sudo chcon -l s0 <hermes-home volume>/secrets/*.pem` を実行すると直る（実測: 2026-12-12 に一度発生、この方法で復旧）
 
 ---
 
@@ -69,11 +92,11 @@ bash scripts/verify-emulator.sh                                # 層3e。API は
 
 | 項目 | 値 |
 | --- | --- |
-| main | `ce2ee81`（M3-3 まで） |
-| 開いている Issue | #50 のみ |
-| 層1 | 307件（`:core` 93 / `:app` 214）failures 0 |
-| 層3e | `OK (23 tests)`（ScreenBDeckTest / ScreenBTest / OcrHeadlessTest / CardDetailTest / CardIngestRoundTripTest） |
-| APK | 22,452,161 bytes、INTERNET なし |
-| ADR | 0001〜0023 |
-| レビュー | 1本・直列。`hatsu-desk-reviewer` 名義。判定期はリーダー |
-| M3 の PR | #74（詳細の読み取り）/ #76（辞書への登録）/ #78（取り込み画面・未登録の記録） |
+| main | `4766b22`（PR #80 まで） |
+| 開いている Issue | #79（M4-0）、#81（門番の残り3件）、#50（自己一致） |
+| 層1 | M3-3 時点の実測 307件（`:core` 93 / `:app` 214）failures 0。**再測定すること** |
+| 層3e | M3-3 時点 `OK (23 tests)`。**再測定すること** |
+| APK | M3-3 時点 22,452,161 bytes、INTERNET なし。**再測定すること** |
+| ハーネスのテスト | `test_gate` 8 / `test_milestone_guard` 12 / `test_hooks` 42 / `test_check_claim` 4 / `test_review_policy` 9 |
+| レビュー | 1本・直列、`hatsu-desk-reviewer` 名義。判定期はリーダー。マージは `gh pr merge <n> --squash --delete-branch` のみ |
+| マイルストーン | 枝名で決まる。`feat/m4-*` は報告書と claim が揃うまで push が止まる |
